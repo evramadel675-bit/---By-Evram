@@ -1,0 +1,40 @@
+export type TransactionType = 'received' | 'distributed';
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  jobTitle: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  dateTime: string; // Local ISO-like string YYYY-MM-DDTHH:mm
+  personName: string;
+  jobTitle: string;
+  memberId?: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface AppSettings {
+  currencyLabel: string;
+  lowBalanceThreshold: number;
+  defaultSourceName: string;
+}
+
+export interface CustodyData {
+  version: number;
+  members: TeamMember[];
+  transactions: Transaction[];
+  settings: AppSettings;
+}
+
+export interface TransactionWithBalance extends Transaction {
+  balanceAfter: number;
+}
+
+export type ActiveTab = 'overview' | 'team' | 'history' | 'backup';

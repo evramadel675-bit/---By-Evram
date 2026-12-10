@@ -1,0 +1,6 @@
+{
+  "name": "إدارة العهدة - By Evram",
+  "description": "تطبيق إدارة العهدة المالية والمصروفات اليومية للفريق يعمل بدون إنترنت",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
