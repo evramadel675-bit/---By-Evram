@@ -5,9 +5,13 @@ import { formatAmount } from '../utils/formatters';
 interface SummaryCardsProps {
   totalReceived: number;
   totalDistributed: number;
+  totalNewCustody: number;
+  totalOldSettlement: number;
   availableBalance: number;
   receivedCount: number;
   distributedCount: number;
+  newCustodyCount: number;
+  oldSettlementCount: number;
   currencyLabel: string;
   lowBalanceThreshold: number;
   sourceName: string;
@@ -16,9 +20,13 @@ interface SummaryCardsProps {
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
   totalReceived,
   totalDistributed,
+  totalNewCustody,
+  totalOldSettlement,
   availableBalance,
   receivedCount,
   distributedCount,
+  newCustodyCount,
+  oldSettlementCount,
   currencyLabel,
   lowBalanceThreshold,
   sourceName,
@@ -84,25 +92,39 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           </div>
         </div>
 
-        {/* Card 2: Total Distributed */}
+        {/* Card 2: Total Distributed + Category Counters */}
         <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium text-slate-600">إجمالي المصروف / الموزع للفريق</span>
-            <ArrowUpRight className="h-5 w-5 shrink-0 text-[#0F2942]" />
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="font-num text-2xl sm:text-3xl font-bold text-slate-900">
-              {formatAmount(totalDistributed)}
-            </span>
-            <span className="text-sm font-medium text-slate-500">{currencyLabel}</span>
-          </div>
-          <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <span>حركات الصرف</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-num font-semibold text-slate-700">{distributedCount}</span>
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-600">إجمالي المصروف / الموزع للفريق</span>
+              <ArrowUpRight className="h-5 w-5 shrink-0 text-[#0F2942]" />
             </div>
-            <span className="font-num text-slate-600">{spentPercentage}% من المستلم</span>
+            <div className="mt-4 flex items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <span className="font-num text-2xl sm:text-3xl font-bold text-slate-900">
+                  {formatAmount(totalDistributed)}
+                </span>
+                <span className="text-sm font-medium text-slate-500">{currencyLabel}</span>
+              </div>
+              <span className="font-num text-xs text-slate-500">
+                {spentPercentage}% · {distributedCount} حركة
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 border-t border-slate-100 pt-3 grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <div className="text-slate-500">عهدة جديدة ({newCustodyCount})</div>
+              <div className="font-num font-bold text-[#0F2942] mt-0.5">
+                {formatAmount(totalNewCustody)} <span className="font-sans font-normal text-slate-500">{currencyLabel}</span>
+              </div>
+            </div>
+            <div className="border-r border-slate-100 pr-3">
+              <div className="text-slate-500">تصفية قديمة ({oldSettlementCount})</div>
+              <div className="font-num font-bold text-amber-800 mt-0.5">
+                {formatAmount(totalOldSettlement)} <span className="font-sans font-normal text-slate-500">{currencyLabel}</span>
+              </div>
+            </div>
           </div>
         </div>
 

@@ -17,7 +17,13 @@ import { PWAInstallBanner } from './PWAInstallBanner';
 interface BackupAndSettingsSectionProps {
   data: CustodyData;
   transactionsWithBalance: TransactionWithBalance[];
-  totals: { totalReceived: number; totalDistributed: number; availableBalance: number };
+  totals: {
+    totalReceived: number;
+    totalDistributed: number;
+    totalNewCustody: number;
+    totalOldSettlement: number;
+    availableBalance: number;
+  };
   onImportBackup: (imported: CustodyData) => void;
   onUpdateSettings: (settings: AppSettings) => void;
   onResetAll: () => void;

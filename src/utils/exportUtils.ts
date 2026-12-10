@@ -1,5 +1,11 @@
 import { CustodyData, TransactionWithBalance } from '../types';
-import { formatAmount, formatDateArabic, formatTimeArabic } from './formatters';
+import {
+  formatAmount,
+  formatDateArabic,
+  formatTimeArabic,
+  getOutgoingCategory,
+  getOutgoingCategoryLabel,
+} from './formatters';
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -41,20 +47,29 @@ function escapeCsvCell(value: string | number): string {
 
 export function exportTransactionsCsv(
   transactions: TransactionWithBalance[],
-  totals: { totalReceived: number; totalDistributed: number; availableBalance: number },
+  totals: {
+    totalReceived: number;
+    totalDistributed: number;
+    totalNewCustody: number;
+    totalOldSettlement: number;
+    availableBalance: number;
+  },
   currencyLabel: string
 ): void {
   const summaryRows = [
     ['تقرير إدارة العهدة - By Evram', ''],
     ['تاريخ التصدير', new Date().toLocaleString('ar-EG')],
     [`إجمالي المستلم (${currencyLabel})`, totals.totalReceived],
-    [`إجمالي الموزع للفريق (${currencyLabel})`, totals.totalDistributed],
+    [`إجمالي المصروف / الموزع (${currencyLabel})`, totals.totalDistributed],
+    [`إجمالي عهدة جديدة (${currencyLabel})`, totals.totalNewCustody],
+    [`إجمالي تصفية قديمة (${currencyLabel})`, totals.totalOldSettlement],
     [`الرصيد المتبقي (${currencyLabel})`, totals.availableBalance],
     [],
     [
       'التاريخ',
       'الوقت',
       'نوع الحركة',
+      'التصنيف',
       'الاسم / الجهة',
       'المسمى الوظيفي',
       `المبلغ (${currencyLabel})`,
@@ -66,10 +81,13 @@ export function exportTransactionsCsv(
 
   const dataRows = transactions.map((tx) => {
     const impact = tx.type === 'received' ? `+${tx.amount}` : `-${tx.amount}`;
+    const categoryLabel =
+      tx.type === 'received' ? 'استلام عهدة' : getOutgoingCategoryLabel(getOutgoingCategory(tx));
     return [
       formatDateArabic(tx.dateTime),
       formatTimeArabic(tx.dateTime),
       tx.type === 'received' ? 'مستلم' : 'موزع',
+      categoryLabel,
       tx.personName,
       tx.jobTitle || (tx.type === 'received' ? 'مصدر العهدة' : '—'),
       formatAmount(tx.amount),
@@ -83,7 +101,6 @@ export function exportTransactionsCsv(
     .map((row) => row.map(escapeCsvCell).join(','))
     .join('\r\n');
 
-  // UTF-8 BOM ensures Microsoft Excel renders Arabic cleanly
   const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
   downloadBlob(blob, `ohda-report-${getTodayStamp()}.csv`);
 }

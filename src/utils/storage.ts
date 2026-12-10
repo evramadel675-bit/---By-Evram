@@ -1,4 +1,4 @@
-import { CustodyData } from '../types';
+import { CustodyData, OutgoingCategory, Transaction } from '../types';
 
 const STORAGE_KEY = 'ohda_custody_app_v1';
 
@@ -15,6 +15,15 @@ export const INITIAL_CUSTODY_DATA: CustodyData = {
   settings: DEFAULT_SETTINGS,
 };
 
+function normalizeTransaction(tx: Transaction): Transaction {
+  if (tx.type === 'distributed') {
+    const category: OutgoingCategory =
+      tx.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
+    return { ...tx, outgoingCategory: category };
+  }
+  return tx;
+}
+
 export function loadCustodyData(): CustodyData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -23,7 +32,9 @@ export function loadCustodyData(): CustodyData {
     return {
       version: typeof parsed.version === 'number' ? parsed.version : 1,
       members: Array.isArray(parsed.members) ? parsed.members : [],
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      transactions: Array.isArray(parsed.transactions)
+        ? parsed.transactions.map(normalizeTransaction)
+        : [],
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
@@ -101,17 +112,23 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
         isActive: typeof m.isActive === 'boolean' ? m.isActive : true,
         createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date().toISOString(),
       })),
-      transactions: candidate.transactions.map((t) => ({
-        id: String(t.id),
-        type: t.type,
-        amount: Number(t.amount),
-        dateTime: String(t.dateTime),
-        personName: String(t.personName),
-        jobTitle: typeof t.jobTitle === 'string' ? t.jobTitle : '',
-        memberId: typeof t.memberId === 'string' ? t.memberId : undefined,
-        notes: typeof t.notes === 'string' ? t.notes : '',
-        createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
-      })),
+      transactions: candidate.transactions.map((t) => {
+        const base: Transaction = {
+          id: String(t.id),
+          type: t.type,
+          amount: Number(t.amount),
+          dateTime: String(t.dateTime),
+          personName: String(t.personName),
+          jobTitle: typeof t.jobTitle === 'string' ? t.jobTitle : '',
+          memberId: typeof t.memberId === 'string' ? t.memberId : undefined,
+          notes: typeof t.notes === 'string' ? t.notes : '',
+          createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
+        };
+        if (t.type === 'distributed') {
+          base.outgoingCategory = t.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
+        }
+        return base;
+      }),
       settings: {
         currencyLabel:
           typeof rawSettings.currencyLabel === 'string' && rawSettings.currencyLabel.trim()

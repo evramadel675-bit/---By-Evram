@@ -1,4 +1,4 @@
-import { Transaction, TransactionWithBalance } from '../types';
+import { OutgoingCategory, Transaction, TransactionWithBalance } from '../types';
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -12,6 +12,14 @@ export function getCurrentLocalDateTimeInput(): string {
   const offset = now.getTimezoneOffset();
   const local = new Date(now.getTime() - offset * 60000);
   return local.toISOString().slice(0, 16);
+}
+
+export function getOutgoingCategory(tx: Pick<Transaction, 'type' | 'outgoingCategory'>): OutgoingCategory {
+  return tx.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
+}
+
+export function getOutgoingCategoryLabel(category: OutgoingCategory): string {
+  return category === 'old_settlement' ? 'تصفية قديمة' : 'عهدة جديدة';
 }
 
 export function formatAmount(amount: number): string {
@@ -42,7 +50,6 @@ export function formatTimeArabic(dateTimeStr: string): string {
 }
 
 export function formatDateKey(dateTimeStr: string): string {
-  // Returns YYYY-MM-DD for filtering
   if (dateTimeStr.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(dateTimeStr)) {
     return dateTimeStr.slice(0, 10);
   }
@@ -55,7 +62,6 @@ export function formatDateKey(dateTimeStr: string): string {
 }
 
 export function computeRunningBalances(transactions: Transaction[]): TransactionWithBalance[] {
-  // Sort chronologically (oldest first) to compute accurate running balance impact
   const chronological = [...transactions].sort((a, b) => {
     const timeDiff = new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime();
     if (timeDiff !== 0) return timeDiff;
@@ -67,10 +73,9 @@ export function computeRunningBalances(transactions: Transaction[]): Transaction
     running += tx.type === 'received' ? tx.amount : -tx.amount;
     return {
       ...tx,
-      balanceAfter: running,
+      balanceAfter: Math.round(running * 100) / 100,
     };
   });
 
-  // Return newest first for ledger display
   return withBalance.reverse();
 }

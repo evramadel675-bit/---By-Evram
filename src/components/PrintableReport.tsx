@@ -1,11 +1,23 @@
 import React from 'react';
 import { TeamMember, TransactionWithBalance } from '../types';
-import { formatAmount, formatDateArabic, formatTimeArabic } from '../utils/formatters';
+import {
+  formatAmount,
+  formatDateArabic,
+  formatTimeArabic,
+  getOutgoingCategory,
+  getOutgoingCategoryLabel,
+} from '../utils/formatters';
 
 interface PrintableReportProps {
   sourceName: string;
   currencyLabel: string;
-  totals: { totalReceived: number; totalDistributed: number; availableBalance: number };
+  totals: {
+    totalReceived: number;
+    totalDistributed: number;
+    totalNewCustody: number;
+    totalOldSettlement: number;
+    availableBalance: number;
+  };
   members: TeamMember[];
   transactions: TransactionWithBalance[];
 }
@@ -18,10 +30,19 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
   transactions,
 }) => {
   const memberTotals = members.map((member) => {
-    const sum = transactions
-      .filter((tx) => tx.type === 'distributed' && tx.memberId === member.id)
+    const memberTx = transactions.filter((tx) => tx.type === 'distributed' && tx.memberId === member.id);
+    const newCustody = memberTx
+      .filter((tx) => getOutgoingCategory(tx) === 'new_custody')
       .reduce((acc, tx) => acc + tx.amount, 0);
-    return { ...member, totalReceived: sum };
+    const oldSettlement = memberTx
+      .filter((tx) => getOutgoingCategory(tx) === 'old_settlement')
+      .reduce((acc, tx) => acc + tx.amount, 0);
+    return {
+      ...member,
+      newCustody,
+      oldSettlement,
+      totalReceived: newCustody + oldSettlement,
+    };
   });
 
   return (
@@ -41,22 +62,28 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-4 gap-3 mb-6">
         <div className="border border-slate-300 rounded-lg p-3">
-          <div className="text-xs text-slate-600">إجمالي المستلم من {sourceName}</div>
-          <div className="font-num text-lg font-bold mt-1">
+          <div className="text-xs text-slate-600">إجمالي المستلم</div>
+          <div className="font-num text-base font-bold mt-1">
             {formatAmount(totals.totalReceived)} {currencyLabel}
           </div>
         </div>
         <div className="border border-slate-300 rounded-lg p-3">
-          <div className="text-xs text-slate-600">إجمالي المصروف / الموزع للفريق</div>
-          <div className="font-num text-lg font-bold mt-1">
-            {formatAmount(totals.totalDistributed)} {currencyLabel}
+          <div className="text-xs text-slate-600">عهدة جديدة</div>
+          <div className="font-num text-base font-bold mt-1">
+            {formatAmount(totals.totalNewCustody)} {currencyLabel}
+          </div>
+        </div>
+        <div className="border border-slate-300 rounded-lg p-3">
+          <div className="text-xs text-slate-600">تصفية قديمة</div>
+          <div className="font-num text-base font-bold mt-1">
+            {formatAmount(totals.totalOldSettlement)} {currencyLabel}
           </div>
         </div>
         <div className="border border-slate-300 rounded-lg p-3">
           <div className="text-xs text-slate-600">الرصيد المتبقي</div>
-          <div className="font-num text-lg font-bold mt-1">
+          <div className="font-num text-base font-bold mt-1">
             {totals.availableBalance < 0
               ? `-${formatAmount(Math.abs(totals.availableBalance))}`
               : formatAmount(totals.availableBalance)}{' '}
@@ -67,13 +94,15 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
 
       {memberTotals.length > 0 && (
         <div className="mb-6 print-break-inside-avoid">
-          <h2 className="text-base font-bold mb-2">ملخص عُهد أعضاء الفريق</h2>
+          <h2 className="text-base font-bold mb-2">ملخص عُهد وتصفيات أعضاء الفريق</h2>
           <table className="w-full text-right border-collapse border border-slate-300 text-xs">
             <thead>
               <tr className="bg-slate-100">
                 <th className="border border-slate-300 py-2 px-3">الاسم</th>
                 <th className="border border-slate-300 py-2 px-3">المسمى الوظيفي</th>
-                <th className="border border-slate-300 py-2 px-3 text-left">إجمالي المستلم ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">عهدة جديدة ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">تصفية قديمة ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">الإجمالي ({currencyLabel})</th>
               </tr>
             </thead>
             <tbody>
@@ -82,6 +111,12 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
                   <td className="border border-slate-300 py-1.5 px-3 font-semibold">{m.name}</td>
                   <td className="border border-slate-300 py-1.5 px-3">{m.jobTitle}</td>
                   <td className="border border-slate-300 py-1.5 px-3 text-left font-num">
+                    {formatAmount(m.newCustody)}
+                  </td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num">
+                    {formatAmount(m.oldSettlement)}
+                  </td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num font-bold">
                     {formatAmount(m.totalReceived)}
                   </td>
                 </tr>
@@ -97,7 +132,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
           <thead>
             <tr className="bg-slate-100">
               <th className="border border-slate-300 py-2 px-2.5">التاريخ والوقت</th>
-              <th className="border border-slate-300 py-2 px-2.5">النوع</th>
+              <th className="border border-slate-300 py-2 px-2.5">التصنيف</th>
               <th className="border border-slate-300 py-2 px-2.5">الشخص</th>
               <th className="border border-slate-300 py-2 px-2.5">المسمى</th>
               <th className="border border-slate-300 py-2 px-2.5 text-left">المبلغ</th>
@@ -112,7 +147,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
                   {formatDateArabic(tx.dateTime)} · <span className="font-num">{formatTimeArabic(tx.dateTime)}</span>
                 </td>
                 <td className="border border-slate-300 py-1.5 px-2.5">
-                  {tx.type === 'received' ? 'مستلم' : 'موزع'}
+                  {tx.type === 'received' ? 'مستلم' : getOutgoingCategoryLabel(getOutgoingCategory(tx))}
                 </td>
                 <td className="border border-slate-300 py-1.5 px-2.5 font-semibold">{tx.personName}</td>
                 <td className="border border-slate-300 py-1.5 px-2.5">{tx.jobTitle || '—'}</td>

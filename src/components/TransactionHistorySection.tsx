@@ -1,7 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, FilterX, History, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  FilterX,
+  History,
+  ReceiptText,
+  Search,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { TeamMember, TransactionWithBalance } from '../types';
-import { formatAmount, formatDateArabic, formatDateKey, formatTimeArabic } from '../utils/formatters';
+import {
+  formatAmount,
+  formatDateArabic,
+  formatDateKey,
+  formatTimeArabic,
+  getOutgoingCategory,
+} from '../utils/formatters';
 
 interface TransactionHistorySectionProps {
   transactions: TransactionWithBalance[];
@@ -13,6 +27,8 @@ interface TransactionHistorySectionProps {
   onViewAll?: () => void;
 }
 
+type HistoryFilter = 'all' | 'received' | 'distributed' | 'new_custody' | 'old_settlement';
+
 export const TransactionHistorySection: React.FC<TransactionHistorySectionProps> = ({
   transactions,
   members,
@@ -23,7 +39,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
   onViewAll,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'received' | 'distributed'>('all');
+  const [typeFilter, setTypeFilter] = useState<HistoryFilter>('all');
   const [personFilter, setPersonFilter] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -40,7 +56,21 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
-      if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+      if (typeFilter === 'received' && tx.type !== 'received') return false;
+      if (typeFilter === 'distributed' && tx.type !== 'distributed') return false;
+      if (
+        typeFilter === 'new_custody' &&
+        (tx.type !== 'distributed' || getOutgoingCategory(tx) !== 'new_custody')
+      ) {
+        return false;
+      }
+      if (
+        typeFilter === 'old_settlement' &&
+        (tx.type !== 'distributed' || getOutgoingCategory(tx) !== 'old_settlement')
+      ) {
+        return false;
+      }
+
       if (personFilter !== 'all' && tx.personName !== personFilter) return false;
 
       const txDate = formatDateKey(tx.dateTime);
@@ -63,12 +93,22 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
 
   const filteredSummary = useMemo(() => {
     let incoming = 0;
-    let outgoing = 0;
+    let newCustody = 0;
+    let oldSettlement = 0;
     for (const tx of filtered) {
-      if (tx.type === 'received') incoming += tx.amount;
-      else outgoing += tx.amount;
+      if (tx.type === 'received') {
+        incoming += tx.amount;
+      } else if (getOutgoingCategory(tx) === 'old_settlement') {
+        oldSettlement += tx.amount;
+      } else {
+        newCustody += tx.amount;
+      }
     }
-    return { incoming, outgoing };
+    return {
+      incoming: Math.round(incoming * 100) / 100,
+      newCustody: Math.round(newCustody * 100) / 100,
+      oldSettlement: Math.round(oldSettlement * 100) / 100,
+    };
   }, [filtered]);
 
   const resetFilters = () => {
@@ -79,6 +119,32 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
     setDateTo('');
   };
 
+  const renderCategoryBadge = (tx: TransactionWithBalance) => {
+    if (tx.type === 'received') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+          <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <span>مستلم</span>
+        </span>
+      );
+    }
+    const category = getOutgoingCategory(tx);
+    if (category === 'old_settlement') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap">
+          <ReceiptText className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <span>تصفية قديمة</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-semibold text-[#0F2942] whitespace-nowrap">
+        <Wallet className="h-3.5 w-3.5 shrink-0 text-[#0F2942]" />
+        <span>عهدة جديدة</span>
+      </span>
+    );
+  };
+
   return (
     <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
@@ -87,7 +153,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
             {compact ? 'أحدث حركات العهدة' : 'سجل الحركات الكامل'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            سجل زمني للمبالغ المستلمة والموزعة مع توضيح الأثر على الرصيد المتبقي
+            سجل زمني للمبالغ المستلمة، العُهد الجديدة، والتصفيات القديمة مع الأثر على الرصيد
           </p>
         </div>
 
@@ -116,38 +182,27 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1">
-              <button
-                type="button"
-                onClick={() => setTypeFilter('all')}
-                className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                الكل
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter('received')}
-                className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'received'
-                    ? 'bg-white text-emerald-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                مستلم
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter('distributed')}
-                className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  typeFilter === 'distributed'
-                    ? 'bg-white text-[#0F2942] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                موزع
-              </button>
+            <div className="flex items-center flex-wrap gap-1 rounded-lg bg-slate-200/70 p-1">
+              {(
+                [
+                  { id: 'all', label: 'الكل', activeCls: 'bg-white text-slate-900 shadow-xs' },
+                  { id: 'received', label: 'مستلم', activeCls: 'bg-white text-emerald-700 shadow-xs' },
+                  { id: 'distributed', label: 'كل المصروف', activeCls: 'bg-white text-slate-900 shadow-xs' },
+                  { id: 'new_custody', label: 'عهدة جديدة', activeCls: 'bg-white text-[#0F2942] shadow-xs' },
+                  { id: 'old_settlement', label: 'تصفية قديمة', activeCls: 'bg-white text-amber-800 shadow-xs' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTypeFilter(tab.id)}
+                  className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    typeFilter === tab.id ? tab.activeCls : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -211,16 +266,23 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              إجمالي المستلم:{' '}
+              المستلم:{' '}
               <strong className="font-num text-emerald-700">
                 +{formatAmount(filteredSummary.incoming)} {currencyLabel}
               </strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              إجمالي الموزع:{' '}
-              <strong className="font-num text-slate-900">
-                -{formatAmount(filteredSummary.outgoing)} {currencyLabel}
+              عهدة جديدة:{' '}
+              <strong className="font-num text-[#0F2942]">
+                -{formatAmount(filteredSummary.newCustody)} {currencyLabel}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              تصفية قديمة:{' '}
+              <strong className="font-num text-amber-800">
+                -{formatAmount(filteredSummary.oldSettlement)} {currencyLabel}
               </strong>
             </span>
           </div>
@@ -234,7 +296,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
           </div>
           <p className="text-sm font-bold text-slate-900">لا توجد حركات مسجلة حتى الآن</p>
           <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            ابدأ بتسجيل أول مبلغ عهدة مستلم من {sourceName} أو صرف عهدة لأحد أعضاء الفريق ليظهر السجل هنا.
+            ابدأ بتسجيل أول مبلغ عهدة مستلم من {sourceName} أو صرف عهدة جديدة أو تصفية قديمة لأحد أعضاء الفريق ليظهر السجل هنا.
           </p>
         </div>
       ) : displayedList.length === 0 ? (
@@ -258,7 +320,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-semibold text-slate-500">
                   <th className="py-3 px-4">التاريخ والوقت</th>
-                  <th className="py-3 px-4">النوع</th>
+                  <th className="py-3 px-4">النوع / التصنيف</th>
                   <th className="py-3 px-4">الشخص / المسمى الوظيفي</th>
                   <th className="py-3 px-4">الملاحظات</th>
                   <th className="py-3 px-4 text-left">الأثر / المبلغ</th>
@@ -277,20 +339,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                         <div className="font-medium text-slate-900 text-xs">{formatDateArabic(tx.dateTime)}</div>
                         <div className="font-num text-xs text-slate-500 mt-0.5">{formatTimeArabic(tx.dateTime)}</div>
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 text-xs font-semibold ${
-                            isReceived ? 'text-emerald-700' : 'text-[#0F2942]'
-                          }`}
-                        >
-                          {isReceived ? (
-                            <ArrowDownLeft className="h-3.5 w-3.5" />
-                          ) : (
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                          )}
-                          <span>{isReceived ? 'مستلم' : 'موزع'}</span>
-                        </span>
-                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">{renderCategoryBadge(tx)}</td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900">{tx.personName}</div>
                         <div className="text-xs text-slate-500">{tx.jobTitle || (isReceived ? 'مصدر العهدة' : '—')}</div>
@@ -368,24 +417,18 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
               return (
                 <div key={tx.id} className="px-4 py-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                        {isReceived ? (
-                          <ArrowDownLeft className="h-4 w-4 shrink-0 text-emerald-600" />
-                        ) : (
-                          <ArrowUpRight className="h-4 w-4 shrink-0 text-[#0F2942]" />
-                        )}
-                        <span className="truncate">{tx.personName}</span>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 truncate">{tx.personName}</span>
+                        {renderCategoryBadge(tx)}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500 flex items-center flex-wrap gap-x-1.5">
-                        <span>{isReceived ? 'مستلم' : 'موزع'}</span>
+                      <div className="text-xs text-slate-500 flex items-center flex-wrap gap-x-1.5">
                         {tx.jobTitle && (
                           <>
-                            <span aria-hidden="true">·</span>
                             <span>{tx.jobTitle}</span>
+                            <span aria-hidden="true">·</span>
                           </>
                         )}
-                        <span aria-hidden="true">·</span>
                         <span>{formatDateArabic(tx.dateTime)}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-num">{formatTimeArabic(tx.dateTime)}</span>

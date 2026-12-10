@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, Edit3, Power, Search, Trash2, UserPlus, Users } from 'lucide-react';
-import { TeamMember, Transaction } from '../types';
-import { formatAmount } from '../utils/formatters';
+import { Edit3, Power, ReceiptText, Search, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
+import { OutgoingCategory, TeamMember, Transaction } from '../types';
+import { formatAmount, getOutgoingCategory } from '../utils/formatters';
 
 interface TeamManagementSectionProps {
   members: TeamMember[];
@@ -11,7 +11,7 @@ interface TeamManagementSectionProps {
   onEditMember: (member: TeamMember) => void;
   onToggleActive: (memberId: string) => void;
   onDeleteMember: (memberId: string) => void;
-  onDistributeToMember: (memberId: string) => void;
+  onDistributeToMember: (memberId: string, category: OutgoingCategory) => void;
   compact?: boolean;
 }
 
@@ -31,12 +31,27 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const memberStats = useMemo(() => {
-    const map = new Map<string, { total: number; count: number }>();
+    const map = new Map<
+      string,
+      { newCustodyTotal: number; oldSettlementTotal: number; overallTotal: number; count: number }
+    >();
     for (const tx of transactions) {
       if (tx.type === 'distributed' && tx.memberId) {
-        const current = map.get(tx.memberId) || { total: 0, count: 0 };
+        const current = map.get(tx.memberId) || {
+          newCustodyTotal: 0,
+          oldSettlementTotal: 0,
+          overallTotal: 0,
+          count: 0,
+        };
+        const category = getOutgoingCategory(tx);
+        const newCustodyTotal =
+          current.newCustodyTotal + (category === 'new_custody' ? tx.amount : 0);
+        const oldSettlementTotal =
+          current.oldSettlementTotal + (category === 'old_settlement' ? tx.amount : 0);
         map.set(tx.memberId, {
-          total: current.total + tx.amount,
+          newCustodyTotal: Math.round(newCustodyTotal * 100) / 100,
+          oldSettlementTotal: Math.round(oldSettlementTotal * 100) / 100,
+          overallTotal: Math.round((newCustodyTotal + oldSettlementTotal) * 100) / 100,
           count: current.count + 1,
         });
       }
@@ -64,9 +79,9 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
     <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900">أعضاء الفريق والعُهد المصروفة</h2>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900">أعضاء الفريق والعُهد والتصفيات</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            إدارة أسماء الفريق والمسميات الوظيفية وصرف العهدة المباشر
+            صرف عهدة جديدة أو تصفية قديمة لكل عضو مع متابعة الإجمالي
           </p>
         </div>
         <button
@@ -132,7 +147,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           <div className="space-y-1">
             <p className="text-sm font-bold text-slate-900">لم يتم إضافة أعضاء فريق بعد</p>
             <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-              أضف أعضاء فريق العمل بمسمياتهم الوظيفية لتتمكن من صرف العهدة لهم ومتابعة إجمالي ما استلمه كل عضو.
+              أضف أعضاء فريق العمل بمسمياتهم الوظيفية لتتمكن من صرف عهدة جديدة أو تصفية قديمة ومتابعة إجمالي ما استلمه كل عضو.
             </p>
           </div>
           <button
@@ -151,7 +166,12 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
       ) : (
         <div className="divide-y divide-slate-100">
           {filteredMembers.map((member) => {
-            const stats = memberStats.get(member.id) || { total: 0, count: 0 };
+            const stats = memberStats.get(member.id) || {
+              newCustodyTotal: 0,
+              oldSettlementTotal: 0,
+              overallTotal: 0,
+              count: 0,
+            };
             const isDeleting = confirmDeleteId === member.id;
 
             return (
@@ -161,94 +181,122 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                   !member.isActive ? 'opacity-70 bg-slate-50/40' : ''
                 }`}
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">{member.name}</h3>
-                      {!member.isActive && (
-                        <span className="text-xs font-medium text-slate-500">· غير نشط</span>
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">{member.name}</h3>
+                        {!member.isActive && (
+                          <span className="text-xs font-medium text-slate-500">· غير نشط</span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-500 flex items-center flex-wrap gap-x-2">
+                        <span>{member.jobTitle}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          عدد الحركات: <strong className="font-num text-slate-700">{stats.count}</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onEditMember(member)}
+                        title="تعديل بيانات العضو"
+                        aria-label={`تعديل ${member.name}`}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onToggleActive(member.id)}
+                        title={member.isActive ? 'تعطيل العضو مؤقتاً' : 'إعادة تفعيل العضو'}
+                        aria-label={member.isActive ? `تعطيل ${member.name}` : `تفعيل ${member.name}`}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <Power className={`h-4 w-4 ${member.isActive ? 'text-slate-600' : 'text-emerald-600'}`} />
+                      </button>
+
+                      {!isDeleting ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(member.id)}
+                          title="حذف العضو"
+                          aria-label={`حذف ${member.name}`}
+                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-red-600 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteMember(member.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="min-h-[38px] rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            تأكيد الحذف
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs text-slate-500">
-                      <span>{member.jobTitle}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        عدد الدفعات: <strong className="font-num text-slate-700">{stats.count}</strong>
+                  </div>
+
+                  {/* Separate totals breakdown */}
+                  <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-xs">
+                    <div>
+                      <span className="text-slate-500 block">عهدة جديدة</span>
+                      <span className="font-num font-bold text-[#0F2942]">
+                        {formatAmount(stats.newCustodyTotal)} {currencyLabel}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        إجمالي العهدة المستلمة:{' '}
-                        <strong className="font-num text-slate-900">
-                          {formatAmount(stats.total)} {currencyLabel}
-                        </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">تصفية قديمة</span>
+                      <span className="font-num font-bold text-amber-800">
+                        {formatAmount(stats.oldSettlementTotal)} {currencyLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">الإجمالي الكلي</span>
+                      <span className="font-num font-bold text-slate-900">
+                        {formatAmount(stats.overallTotal)} {currencyLabel}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
-                    {member.isActive && (
+                  {member.isActive && (
+                    <div className="flex items-center gap-2 pt-0.5">
                       <button
                         type="button"
-                        onClick={() => onDistributeToMember(member.id)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#173A5E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={() => onDistributeToMember(member.id, 'new_custody')}
+                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#173A5E] transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                        <span>صرف عهدة</span>
+                        <Wallet className="h-3.5 w-3.5" />
+                        <span>عهدة جديدة</span>
                       </button>
-                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => onEditMember(member)}
-                      title="تعديل بيانات العضو"
-                      aria-label={`تعديل ${member.name}`}
-                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onToggleActive(member.id)}
-                      title={member.isActive ? 'تعطيل العضو مؤقتاً' : 'إعادة تفعيل العضو'}
-                      aria-label={member.isActive ? `تعطيل ${member.name}` : `تفعيل ${member.name}`}
-                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                    >
-                      <Power className={`h-4 w-4 ${member.isActive ? 'text-slate-600' : 'text-emerald-600'}`} />
-                    </button>
-
-                    {!isDeleting ? (
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteId(member.id)}
-                        title="حذف العضو"
-                        aria-label={`حذف ${member.name}`}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-red-600 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+                        onClick={() => onDistributeToMember(member.id, 'old_settlement')}
+                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <ReceiptText className="h-3.5 w-3.5 text-amber-700" />
+                        <span>تصفية قديمة</span>
                       </button>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteMember(member.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="min-h-[40px] rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          تأكيد الحذف
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );

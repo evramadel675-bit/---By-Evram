@@ -18,8 +18,13 @@ import { SummaryCards } from './components/SummaryCards';
 import { TeamManagementSection } from './components/TeamManagementSection';
 import { TeamMemberModal } from './components/TeamMemberModal';
 import { TransactionHistorySection } from './components/TransactionHistorySection';
-import { ActiveTab, AppSettings, CustodyData, TeamMember, Transaction } from './types';
-import { computeRunningBalances, generateId } from './utils/formatters';
+import { ActiveTab, AppSettings, CustodyData, OutgoingCategory, TeamMember, Transaction } from './types';
+import {
+  computeRunningBalances,
+  generateId,
+  getOutgoingCategory,
+  getOutgoingCategoryLabel,
+} from './utils/formatters';
 import {
   clearCustodyData,
   INITIAL_CUSTODY_DATA,
@@ -34,6 +39,7 @@ export default function App() {
   const [isReceiveOpen, setIsReceiveOpen] = useState(false);
   const [isDistributeOpen, setIsDistributeOpen] = useState(false);
   const [distributeTargetMemberId, setDistributeTargetMemberId] = useState<string | undefined>(undefined);
+  const [distributeCategory, setDistributeCategory] = useState<OutgoingCategory>('new_custody');
 
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
@@ -57,26 +63,41 @@ export default function App() {
 
   const totals = useMemo(() => {
     let totalReceived = 0;
-    let totalDistributed = 0;
+    let totalNewCustody = 0;
+    let totalOldSettlement = 0;
     let receivedCount = 0;
-    let distributedCount = 0;
+    let newCustodyCount = 0;
+    let oldSettlementCount = 0;
 
     for (const tx of data.transactions) {
       if (tx.type === 'received') {
         totalReceived += tx.amount;
         receivedCount += 1;
       } else {
-        totalDistributed += tx.amount;
-        distributedCount += 1;
+        const category = getOutgoingCategory(tx);
+        if (category === 'old_settlement') {
+          totalOldSettlement += tx.amount;
+          oldSettlementCount += 1;
+        } else {
+          totalNewCustody += tx.amount;
+          newCustodyCount += 1;
+        }
       }
     }
+
+    const totalDistributed = totalNewCustody + totalOldSettlement;
+    const distributedCount = newCustodyCount + oldSettlementCount;
 
     return {
       totalReceived: Math.round(totalReceived * 100) / 100,
       totalDistributed: Math.round(totalDistributed * 100) / 100,
+      totalNewCustody: Math.round(totalNewCustody * 100) / 100,
+      totalOldSettlement: Math.round(totalOldSettlement * 100) / 100,
       availableBalance: Math.round((totalReceived - totalDistributed) * 100) / 100,
       receivedCount,
       distributedCount,
+      newCustodyCount,
+      oldSettlementCount,
     };
   }, [data.transactions]);
 
@@ -106,6 +127,7 @@ export default function App() {
 
   const handleDistributeCustody = (payload: {
     memberId: string;
+    outgoingCategory: OutgoingCategory;
     amount: number;
     dateTime: string;
     notes: string;
@@ -116,6 +138,7 @@ export default function App() {
     const newTx: Transaction = {
       id: generateId(),
       type: 'distributed',
+      outgoingCategory: payload.outgoingCategory,
       amount: payload.amount,
       dateTime: payload.dateTime,
       personName: member.name,
@@ -129,7 +152,8 @@ export default function App() {
       ...prev,
       transactions: [newTx, ...prev.transactions],
     }));
-    setToastMessage(`تم صرف ${payload.amount} ${data.settings.currencyLabel} إلى ${member.name}`);
+    const categoryLabel = getOutgoingCategoryLabel(payload.outgoingCategory);
+    setToastMessage(`تم صرف ${payload.amount} ${data.settings.currencyLabel} (${categoryLabel}) إلى ${member.name}`);
   };
 
   const handleSaveMember = (payload: { name: string; jobTitle: string; memberId?: string }) => {
@@ -203,8 +227,9 @@ export default function App() {
     setActiveTab('overview');
   };
 
-  const openDistributeForMember = (memberId?: string) => {
+  const openDistributeForMember = (memberId?: string, category: OutgoingCategory = 'new_custody') => {
     setDistributeTargetMemberId(memberId);
+    setDistributeCategory(category);
     setIsDistributeOpen(true);
   };
 
@@ -253,7 +278,7 @@ export default function App() {
             <div className="shrink-0">
               <button
                 type="button"
-                onClick={() => openDistributeForMember(undefined)}
+                onClick={() => openDistributeForMember(undefined, 'new_custody')}
                 className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-[#0F2942] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#173A5E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowUpRight className="h-4 w-4" />
@@ -271,9 +296,13 @@ export default function App() {
               <SummaryCards
                 totalReceived={totals.totalReceived}
                 totalDistributed={totals.totalDistributed}
+                totalNewCustody={totals.totalNewCustody}
+                totalOldSettlement={totals.totalOldSettlement}
                 availableBalance={totals.availableBalance}
                 receivedCount={totals.receivedCount}
                 distributedCount={totals.distributedCount}
+                newCustodyCount={totals.newCustodyCount}
+                oldSettlementCount={totals.oldSettlementCount}
                 currencyLabel={data.settings.currencyLabel}
                 lowBalanceThreshold={data.settings.lowBalanceThreshold}
                 sourceName={data.settings.defaultSourceName}
@@ -292,11 +321,11 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => openDistributeForMember(undefined)}
+                  onClick={() => openDistributeForMember(undefined, 'new_custody')}
                   className="min-h-[50px] flex items-center justify-center gap-2.5 rounded-xl bg-[#0F2942] px-4 py-3 text-sm font-semibold text-white hover:bg-[#173A5E] transition-colors cursor-pointer"
                 >
                   <ArrowUpRight className="h-4 w-4 shrink-0" />
-                  <span>صرف عهدة لعضو الفريق</span>
+                  <span>صرف للفريق (عهدة / تصفية)</span>
                 </button>
 
                 <button
@@ -329,7 +358,7 @@ export default function App() {
                     }}
                     onToggleActive={handleToggleMemberActive}
                     onDeleteMember={handleDeleteMember}
-                    onDistributeToMember={(memberId) => openDistributeForMember(memberId)}
+                    onDistributeToMember={(memberId, category) => openDistributeForMember(memberId, category)}
                   />
                 </div>
 
@@ -363,7 +392,7 @@ export default function App() {
               }}
               onToggleActive={handleToggleMemberActive}
               onDeleteMember={handleDeleteMember}
-              onDistributeToMember={(memberId) => openDistributeForMember(memberId)}
+              onDistributeToMember={(memberId, category) => openDistributeForMember(memberId, category)}
             />
           )}
 
@@ -452,6 +481,7 @@ export default function App() {
           }}
           members={data.members}
           initialMemberId={distributeTargetMemberId}
+          initialCategory={distributeCategory}
           currentBalance={totals.availableBalance}
           currencyLabel={data.settings.currencyLabel}
         />

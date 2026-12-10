@@ -1,5 +1,7 @@
 export type TransactionType = 'received' | 'distributed';
 
+export type OutgoingCategory = 'new_custody' | 'old_settlement';
+
 export interface TeamMember {
   id: string;
   name: string;
@@ -11,6 +13,7 @@ export interface TeamMember {
 export interface Transaction {
   id: string;
   type: TransactionType;
+  outgoingCategory?: OutgoingCategory;
   amount: number;
   dateTime: string; // Local ISO-like string YYYY-MM-DDTHH:mm
   personName: string;
