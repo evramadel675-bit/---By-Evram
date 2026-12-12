@@ -1,4 +1,4 @@
-export type TransactionType = 'received' | 'distributed';
+export type TransactionType = 'received' | 'distributed' | 'transfer';
 
 export type OutgoingCategory = 'new_custody' | 'old_settlement';
 
@@ -19,6 +19,12 @@ export interface Transaction {
   personName: string;
   jobTitle: string;
   memberId?: string;
+  fromMemberId?: string;
+  fromPersonName?: string;
+  fromJobTitle?: string;
+  toMemberId?: string;
+  toPersonName?: string;
+  toJobTitle?: string;
   notes: string;
   createdAt: string;
 }

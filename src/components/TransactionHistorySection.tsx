@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   FilterX,
   History,
   ReceiptText,
@@ -27,7 +28,7 @@ interface TransactionHistorySectionProps {
   onViewAll?: () => void;
 }
 
-type HistoryFilter = 'all' | 'received' | 'distributed' | 'new_custody' | 'old_settlement';
+type HistoryFilter = 'all' | 'received' | 'distributed' | 'new_custody' | 'old_settlement' | 'transfer';
 
 export const TransactionHistorySection: React.FC<TransactionHistorySectionProps> = ({
   transactions,
@@ -49,7 +50,14 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
     const names = new Set<string>();
     names.add(sourceName);
     for (const m of members) names.add(m.name);
-    for (const tx of transactions) names.add(tx.personName);
+    for (const tx of transactions) {
+      if (tx.type === 'transfer') {
+        if (tx.fromPersonName) names.add(tx.fromPersonName);
+        if (tx.toPersonName) names.add(tx.toPersonName);
+      } else {
+        names.add(tx.personName);
+      }
+    }
     return Array.from(names);
   }, [members, transactions, sourceName]);
 
@@ -58,6 +66,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
     return transactions.filter((tx) => {
       if (typeFilter === 'received' && tx.type !== 'received') return false;
       if (typeFilter === 'distributed' && tx.type !== 'distributed') return false;
+      if (typeFilter === 'transfer' && tx.type !== 'transfer') return false;
       if (
         typeFilter === 'new_custody' &&
         (tx.type !== 'distributed' || getOutgoingCategory(tx) !== 'new_custody')
@@ -71,7 +80,15 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
         return false;
       }
 
-      if (personFilter !== 'all' && tx.personName !== personFilter) return false;
+      if (personFilter !== 'all') {
+        if (tx.type === 'transfer') {
+          if (tx.fromPersonName !== personFilter && tx.toPersonName !== personFilter) {
+            return false;
+          }
+        } else if (tx.personName !== personFilter) {
+          return false;
+        }
+      }
 
       const txDate = formatDateKey(tx.dateTime);
       if (dateFrom && txDate < dateFrom) return false;
@@ -81,6 +98,10 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
       return (
         tx.personName.toLowerCase().includes(q) ||
         tx.jobTitle.toLowerCase().includes(q) ||
+        (tx.fromPersonName || '').toLowerCase().includes(q) ||
+        (tx.toPersonName || '').toLowerCase().includes(q) ||
+        (tx.fromJobTitle || '').toLowerCase().includes(q) ||
+        (tx.toJobTitle || '').toLowerCase().includes(q) ||
         tx.notes.toLowerCase().includes(q) ||
         String(tx.amount).includes(q)
       );
@@ -95,9 +116,12 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
     let incoming = 0;
     let newCustody = 0;
     let oldSettlement = 0;
+    let transfersTotal = 0;
     for (const tx of filtered) {
       if (tx.type === 'received') {
         incoming += tx.amount;
+      } else if (tx.type === 'transfer') {
+        transfersTotal += tx.amount;
       } else if (getOutgoingCategory(tx) === 'old_settlement') {
         oldSettlement += tx.amount;
       } else {
@@ -108,6 +132,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
       incoming: Math.round(incoming * 100) / 100,
       newCustody: Math.round(newCustody * 100) / 100,
       oldSettlement: Math.round(oldSettlement * 100) / 100,
+      transfersTotal: Math.round(transfersTotal * 100) / 100,
     };
   }, [filtered]);
 
@@ -128,6 +153,14 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
         </span>
       );
     }
+    if (tx.type === 'transfer') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-xs font-semibold text-sky-900 whitespace-nowrap">
+          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+          <span>تحويل بين الأشخاص</span>
+        </span>
+      );
+    }
     const category = getOutgoingCategory(tx);
     if (category === 'old_settlement') {
       return (
@@ -145,6 +178,23 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
     );
   };
 
+  const getPrimaryTitle = (tx: TransactionWithBalance) => {
+    if (tx.type === 'transfer') {
+      return `تحويل من ${tx.fromPersonName || '—'} إلى ${tx.toPersonName || '—'}`;
+    }
+    return tx.personName;
+  };
+
+  const getSubtitle = (tx: TransactionWithBalance) => {
+    if (tx.type === 'transfer') {
+      if (tx.fromJobTitle || tx.toJobTitle) {
+        return `${tx.fromJobTitle || '—'} ← ${tx.toJobTitle || '—'}`;
+      }
+      return 'تحويل داخلي بين الفريق';
+    }
+    return tx.jobTitle || (tx.type === 'received' ? 'مصدر العهدة' : '—');
+  };
+
   return (
     <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
@@ -153,7 +203,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
             {compact ? 'أحدث حركات العهدة' : 'سجل الحركات الكامل'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            سجل زمني للمبالغ المستلمة، العُهد الجديدة، والتصفيات القديمة مع الأثر على الرصيد
+            سجل زمني للمبالغ المستلمة، العُهد الجديدة، التصفيات القديمة، والتحويلات بين الفريق
           </p>
         </div>
 
@@ -190,6 +240,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                   { id: 'distributed', label: 'كل المصروف', activeCls: 'bg-white text-slate-900 shadow-xs' },
                   { id: 'new_custody', label: 'عهدة جديدة', activeCls: 'bg-white text-[#0F2942] shadow-xs' },
                   { id: 'old_settlement', label: 'تصفية قديمة', activeCls: 'bg-white text-amber-800 shadow-xs' },
+                  { id: 'transfer', label: 'تحويلات', activeCls: 'bg-white text-sky-900 shadow-xs' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -285,6 +336,17 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                 -{formatAmount(filteredSummary.oldSettlement)} {currencyLabel}
               </strong>
             </span>
+            {filteredSummary.transfersTotal > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  التحويلات:{' '}
+                  <strong className="font-num text-sky-900">
+                    {formatAmount(filteredSummary.transfersTotal)} {currencyLabel}
+                  </strong>
+                </span>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -296,7 +358,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
           </div>
           <p className="text-sm font-bold text-slate-900">لا توجد حركات مسجلة حتى الآن</p>
           <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            ابدأ بتسجيل أول مبلغ عهدة مستلم من {sourceName} أو صرف عهدة جديدة أو تصفية قديمة لأحد أعضاء الفريق ليظهر السجل هنا.
+            ابدأ بتسجيل أول مبلغ عهدة مستلم من {sourceName} أو صرف عهدة أو تصفية أو تحويل بين أعضاء الفريق ليظهر السجل هنا.
           </p>
         </div>
       ) : displayedList.length === 0 ? (
@@ -321,7 +383,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                 <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-semibold text-slate-500">
                   <th className="py-3 px-4">التاريخ والوقت</th>
                   <th className="py-3 px-4">النوع / التصنيف</th>
-                  <th className="py-3 px-4">الشخص / المسمى الوظيفي</th>
+                  <th className="py-3 px-4">الشخص / التفاصيل</th>
                   <th className="py-3 px-4">الملاحظات</th>
                   <th className="py-3 px-4 text-left">الأثر / المبلغ</th>
                   <th className="py-3 px-4 text-left">الرصيد بعد الحركة</th>
@@ -331,6 +393,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {displayedList.map((tx) => {
                   const isReceived = tx.type === 'received';
+                  const isTransfer = tx.type === 'transfer';
                   const isDeleting = confirmDeleteId === tx.id;
 
                   return (
@@ -341,20 +404,30 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">{renderCategoryBadge(tx)}</td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{tx.personName}</div>
-                        <div className="text-xs text-slate-500">{tx.jobTitle || (isReceived ? 'مصدر العهدة' : '—')}</div>
+                        <div className="font-semibold text-slate-900">{getPrimaryTitle(tx)}</div>
+                        <div className="text-xs text-slate-500">{getSubtitle(tx)}</div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 max-w-[240px]">
                         <span className="line-clamp-2">{tx.notes || '—'}</span>
                       </td>
                       <td className="py-3 px-4 text-left whitespace-nowrap">
-                        <span
-                          className={`font-num font-bold ${isReceived ? 'text-emerald-700' : 'text-slate-900'}`}
-                        >
-                          {isReceived ? '+' : '-'}
-                          {formatAmount(tx.amount)}
-                        </span>{' '}
-                        <span className="text-xs text-slate-500">{currencyLabel}</span>
+                        {isTransfer ? (
+                          <div>
+                            <span className="font-num font-bold text-sky-900">{formatAmount(tx.amount)}</span>{' '}
+                            <span className="text-xs text-slate-500">{currencyLabel}</span>
+                            <div className="text-[11px] text-slate-500">تحويل داخلي (0)</div>
+                          </div>
+                        ) : (
+                          <>
+                            <span
+                              className={`font-num font-bold ${isReceived ? 'text-emerald-700' : 'text-slate-900'}`}
+                            >
+                              {isReceived ? '+' : '-'}
+                              {formatAmount(tx.amount)}
+                            </span>{' '}
+                            <span className="text-xs text-slate-500">{currencyLabel}</span>
+                          </>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-left whitespace-nowrap">
                         <span
@@ -412,6 +485,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
           <div className="lg:hidden divide-y divide-slate-100">
             {displayedList.map((tx) => {
               const isReceived = tx.type === 'received';
+              const isTransfer = tx.type === 'transfer';
               const isDeleting = confirmDeleteId === tx.id;
 
               return (
@@ -419,16 +493,12 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-slate-900 truncate">{tx.personName}</span>
+                        <span className="text-sm font-bold text-slate-900">{getPrimaryTitle(tx)}</span>
                         {renderCategoryBadge(tx)}
                       </div>
                       <div className="text-xs text-slate-500 flex items-center flex-wrap gap-x-1.5">
-                        {tx.jobTitle && (
-                          <>
-                            <span>{tx.jobTitle}</span>
-                            <span aria-hidden="true">·</span>
-                          </>
-                        )}
+                        <span>{getSubtitle(tx)}</span>
+                        <span aria-hidden="true">·</span>
                         <span>{formatDateArabic(tx.dateTime)}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-num">{formatTimeArabic(tx.dateTime)}</span>
@@ -438,10 +508,10 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                     <div className="text-left shrink-0">
                       <div
                         className={`font-num text-base font-bold ${
-                          isReceived ? 'text-emerald-700' : 'text-slate-900'
+                          isReceived ? 'text-emerald-700' : isTransfer ? 'text-sky-900' : 'text-slate-900'
                         }`}
                       >
-                        {isReceived ? '+' : '-'}
+                        {isTransfer ? '' : isReceived ? '+' : '-'}
                         {formatAmount(tx.amount)} <span className="text-xs font-normal">{currencyLabel}</span>
                       </div>
                       <div
@@ -449,7 +519,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                           tx.balanceAfter < 0 ? 'text-red-600 font-semibold' : 'text-slate-500'
                         }`}
                       >
-                        الرصيد:{' '}
+                        {isTransfer ? 'داخلي · ' : ''}الرصيد:{' '}
                         {tx.balanceAfter < 0
                           ? `-${formatAmount(Math.abs(tx.balanceAfter))}`
                           : formatAmount(tx.balanceAfter)}

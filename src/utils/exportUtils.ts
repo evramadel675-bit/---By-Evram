@@ -80,6 +80,23 @@ export function exportTransactionsCsv(
   ];
 
   const dataRows = transactions.map((tx) => {
+    if (tx.type === 'transfer') {
+      const label = `تحويل من ${tx.fromPersonName || '—'} إلى ${tx.toPersonName || '—'}`;
+      const jobs = `${tx.fromJobTitle || '—'} ← ${tx.toJobTitle || '—'}`;
+      return [
+        formatDateArabic(tx.dateTime),
+        formatTimeArabic(tx.dateTime),
+        'تحويل بين الأشخاص',
+        'تحويل داخلي',
+        label,
+        jobs,
+        formatAmount(tx.amount),
+        '0 (تحويل داخلي)',
+        formatAmount(tx.balanceAfter),
+        tx.notes || '—',
+      ];
+    }
+
     const impact = tx.type === 'received' ? `+${tx.amount}` : `-${tx.amount}`;
     const categoryLabel =
       tx.type === 'received' ? 'استلام عهدة' : getOutgoingCategoryLabel(getOutgoingCategory(tx));

@@ -85,7 +85,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
     const tx = t as Record<string, unknown>;
     if (
       typeof tx.id !== 'string' ||
-      (tx.type !== 'received' && tx.type !== 'distributed') ||
+      (tx.type !== 'received' && tx.type !== 'distributed' && tx.type !== 'transfer') ||
       typeof tx.amount !== 'number' ||
       Number.isNaN(tx.amount) ||
       tx.amount <= 0 ||
@@ -126,6 +126,14 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
         };
         if (t.type === 'distributed') {
           base.outgoingCategory = t.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
+        }
+        if (t.type === 'transfer') {
+          base.fromMemberId = typeof t.fromMemberId === 'string' ? t.fromMemberId : undefined;
+          base.fromPersonName = typeof t.fromPersonName === 'string' ? t.fromPersonName : '';
+          base.fromJobTitle = typeof t.fromJobTitle === 'string' ? t.fromJobTitle : '';
+          base.toMemberId = typeof t.toMemberId === 'string' ? t.toMemberId : undefined;
+          base.toPersonName = typeof t.toPersonName === 'string' ? t.toPersonName : '';
+          base.toJobTitle = typeof t.toJobTitle === 'string' ? t.toJobTitle : '';
         }
         return base;
       }),

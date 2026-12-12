@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Database,
   History,
@@ -18,8 +19,10 @@ import { SummaryCards } from './components/SummaryCards';
 import { TeamManagementSection } from './components/TeamManagementSection';
 import { TeamMemberModal } from './components/TeamMemberModal';
 import { TransactionHistorySection } from './components/TransactionHistorySection';
+import { TransferCustodyModal } from './components/TransferCustodyModal';
 import { ActiveTab, AppSettings, CustodyData, OutgoingCategory, TeamMember, Transaction } from './types';
 import {
+  computeMemberStatsMap,
   computeRunningBalances,
   generateId,
   getOutgoingCategory,
@@ -41,6 +44,9 @@ export default function App() {
   const [distributeTargetMemberId, setDistributeTargetMemberId] = useState<string | undefined>(undefined);
   const [distributeCategory, setDistributeCategory] = useState<OutgoingCategory>('new_custody');
 
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
+  const [transferInitialFromId, setTransferInitialFromId] = useState<string | undefined>(undefined);
+
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
 
@@ -61,6 +67,11 @@ export default function App() {
     [data.transactions]
   );
 
+  const memberStatsMap = useMemo(
+    () => computeMemberStatsMap(data.transactions),
+    [data.transactions]
+  );
+
   const totals = useMemo(() => {
     let totalReceived = 0;
     let totalNewCustody = 0;
@@ -73,7 +84,7 @@ export default function App() {
       if (tx.type === 'received') {
         totalReceived += tx.amount;
         receivedCount += 1;
-      } else {
+      } else if (tx.type === 'distributed') {
         const category = getOutgoingCategory(tx);
         if (category === 'old_settlement') {
           totalOldSettlement += tx.amount;
@@ -83,6 +94,7 @@ export default function App() {
           newCustodyCount += 1;
         }
       }
+      // 'transfer' does not change totalReceived, totalDistributed, or my overall availableBalance
     }
 
     const totalDistributed = totalNewCustody + totalOldSettlement;
@@ -156,6 +168,43 @@ export default function App() {
     setToastMessage(`تم صرف ${payload.amount} ${data.settings.currencyLabel} (${categoryLabel}) إلى ${member.name}`);
   };
 
+  const handleTransferCustody = (payload: {
+    fromMemberId: string;
+    toMemberId: string;
+    amount: number;
+    dateTime: string;
+    notes: string;
+  }) => {
+    const sender = data.members.find((m) => m.id === payload.fromMemberId);
+    const receiver = data.members.find((m) => m.id === payload.toMemberId);
+    if (!sender || !receiver || sender.id === receiver.id) return;
+
+    const newTx: Transaction = {
+      id: generateId(),
+      type: 'transfer',
+      amount: payload.amount,
+      dateTime: payload.dateTime,
+      personName: `من ${sender.name} إلى ${receiver.name}`,
+      jobTitle: 'تحويل داخلي بين الفريق',
+      fromMemberId: sender.id,
+      fromPersonName: sender.name,
+      fromJobTitle: sender.jobTitle,
+      toMemberId: receiver.id,
+      toPersonName: receiver.name,
+      toJobTitle: receiver.jobTitle,
+      notes: payload.notes,
+      createdAt: new Date().toISOString(),
+    };
+
+    setData((prev) => ({
+      ...prev,
+      transactions: [newTx, ...prev.transactions],
+    }));
+    setToastMessage(
+      `تم تحويل ${payload.amount} ${data.settings.currencyLabel} من ${sender.name} إلى ${receiver.name}`
+    );
+  };
+
   const handleSaveMember = (payload: { name: string; jobTitle: string; memberId?: string }) => {
     if (payload.memberId) {
       setData((prev) => ({
@@ -163,11 +212,29 @@ export default function App() {
         members: prev.members.map((m) =>
           m.id === payload.memberId ? { ...m, name: payload.name, jobTitle: payload.jobTitle } : m
         ),
-        transactions: prev.transactions.map((tx) =>
-          tx.memberId === payload.memberId
-            ? { ...tx, personName: payload.name, jobTitle: payload.jobTitle }
-            : tx
-        ),
+        transactions: prev.transactions.map((tx) => {
+          if (tx.type === 'distributed' && tx.memberId === payload.memberId) {
+            return { ...tx, personName: payload.name, jobTitle: payload.jobTitle };
+          }
+          if (tx.type === 'transfer') {
+            const isFrom = tx.fromMemberId === payload.memberId;
+            const isTo = tx.toMemberId === payload.memberId;
+            if (!isFrom && !isTo) return tx;
+            const nextFromName = isFrom ? payload.name : tx.fromPersonName;
+            const nextFromJob = isFrom ? payload.jobTitle : tx.fromJobTitle;
+            const nextToName = isTo ? payload.name : tx.toPersonName;
+            const nextToJob = isTo ? payload.jobTitle : tx.toJobTitle;
+            return {
+              ...tx,
+              fromPersonName: nextFromName,
+              fromJobTitle: nextFromJob,
+              toPersonName: nextToName,
+              toJobTitle: nextToJob,
+              personName: `من ${nextFromName || '—'} إلى ${nextToName || '—'}`,
+            };
+          }
+          return tx;
+        }),
       }));
       setToastMessage('تم تحديث بيانات العضو بنجاح');
     } else {
@@ -231,6 +298,11 @@ export default function App() {
     setDistributeTargetMemberId(memberId);
     setDistributeCategory(category);
     setIsDistributeOpen(true);
+  };
+
+  const openTransferFromMember = (memberId?: string) => {
+    setTransferInitialFromId(memberId);
+    setIsTransferOpen(true);
   };
 
   const navItems: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -309,23 +381,32 @@ export default function App() {
               />
 
               {/* Primary Workflow Action Bar */}
-              <section aria-label="إجراءات سريعة" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <section aria-label="إجراءات سريعة" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <button
                   type="button"
                   onClick={() => setIsReceiveOpen(true)}
-                  className="min-h-[50px] flex items-center justify-center gap-2.5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
+                  className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
                 >
                   <ArrowDownLeft className="h-4 w-4 shrink-0" />
-                  <span>استلام عهدة من {data.settings.defaultSourceName}</span>
+                  <span>استلام عهدة</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => openDistributeForMember(undefined, 'new_custody')}
-                  className="min-h-[50px] flex items-center justify-center gap-2.5 rounded-xl bg-[#0F2942] px-4 py-3 text-sm font-semibold text-white hover:bg-[#173A5E] transition-colors cursor-pointer"
+                  className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-4 py-3 text-sm font-semibold text-white hover:bg-[#173A5E] transition-colors cursor-pointer"
                 >
                   <ArrowUpRight className="h-4 w-4 shrink-0" />
-                  <span>صرف للفريق (عهدة / تصفية)</span>
+                  <span>صرف (عهدة / تصفية)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openTransferFromMember(undefined)}
+                  className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900 hover:bg-sky-100 transition-colors cursor-pointer"
+                >
+                  <ArrowLeftRight className="h-4 w-4 shrink-0 text-sky-700" />
+                  <span>تحويل بين الأشخاص</span>
                 </button>
 
                 <button
@@ -334,10 +415,10 @@ export default function App() {
                     setEditingMember(null);
                     setIsMemberModalOpen(true);
                   }}
-                  className="min-h-[50px] flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <UserPlus className="h-4 w-4 shrink-0 text-[#0F2942]" />
-                  <span>إضافة عضو فريق جديد</span>
+                  <span>إضافة عضو فريق</span>
                 </button>
               </section>
 
@@ -359,6 +440,7 @@ export default function App() {
                     onToggleActive={handleToggleMemberActive}
                     onDeleteMember={handleDeleteMember}
                     onDistributeToMember={(memberId, category) => openDistributeForMember(memberId, category)}
+                    onTransferFromMember={(memberId) => openTransferFromMember(memberId)}
                   />
                 </div>
 
@@ -393,6 +475,7 @@ export default function App() {
               onToggleActive={handleToggleMemberActive}
               onDeleteMember={handleDeleteMember}
               onDistributeToMember={(memberId, category) => openDistributeForMember(memberId, category)}
+              onTransferFromMember={(memberId) => openTransferFromMember(memberId)}
             />
           )}
 
@@ -483,6 +566,21 @@ export default function App() {
           initialMemberId={distributeTargetMemberId}
           initialCategory={distributeCategory}
           currentBalance={totals.availableBalance}
+          currencyLabel={data.settings.currencyLabel}
+        />
+
+        <TransferCustodyModal
+          isOpen={isTransferOpen}
+          onClose={() => setIsTransferOpen(false)}
+          onSubmit={handleTransferCustody}
+          onQuickAddMember={() => {
+            setEditingMember(null);
+            setIsMemberModalOpen(true);
+          }}
+          members={data.members}
+          memberStatsMap={memberStatsMap}
+          initialFromMemberId={transferInitialFromId}
+          sourceName={data.settings.defaultSourceName}
           currencyLabel={data.settings.currencyLabel}
         />
 

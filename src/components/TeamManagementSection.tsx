@@ -1,7 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Power, ReceiptText, Search, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Edit3,
+  Power,
+  ReceiptText,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { OutgoingCategory, TeamMember, Transaction } from '../types';
-import { formatAmount, getOutgoingCategory } from '../utils/formatters';
+import { computeMemberStatsMap, formatAmount } from '../utils/formatters';
 
 interface TeamManagementSectionProps {
   members: TeamMember[];
@@ -12,6 +22,7 @@ interface TeamManagementSectionProps {
   onToggleActive: (memberId: string) => void;
   onDeleteMember: (memberId: string) => void;
   onDistributeToMember: (memberId: string, category: OutgoingCategory) => void;
+  onTransferFromMember: (memberId: string) => void;
   compact?: boolean;
 }
 
@@ -24,40 +35,14 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   onToggleActive,
   onDeleteMember,
   onDistributeToMember,
+  onTransferFromMember,
   compact = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('active');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const memberStats = useMemo(() => {
-    const map = new Map<
-      string,
-      { newCustodyTotal: number; oldSettlementTotal: number; overallTotal: number; count: number }
-    >();
-    for (const tx of transactions) {
-      if (tx.type === 'distributed' && tx.memberId) {
-        const current = map.get(tx.memberId) || {
-          newCustodyTotal: 0,
-          oldSettlementTotal: 0,
-          overallTotal: 0,
-          count: 0,
-        };
-        const category = getOutgoingCategory(tx);
-        const newCustodyTotal =
-          current.newCustodyTotal + (category === 'new_custody' ? tx.amount : 0);
-        const oldSettlementTotal =
-          current.oldSettlementTotal + (category === 'old_settlement' ? tx.amount : 0);
-        map.set(tx.memberId, {
-          newCustodyTotal: Math.round(newCustodyTotal * 100) / 100,
-          oldSettlementTotal: Math.round(oldSettlementTotal * 100) / 100,
-          overallTotal: Math.round((newCustodyTotal + oldSettlementTotal) * 100) / 100,
-          count: current.count + 1,
-        });
-      }
-    }
-    return map;
-  }, [transactions]);
+  const memberStats = useMemo(() => computeMemberStatsMap(transactions), [transactions]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -74,6 +59,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   }, [members, searchQuery, statusFilter, compact]);
 
   const inactiveCount = members.filter((m) => !m.isActive).length;
+  const activeCount = members.length - inactiveCount;
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -81,7 +67,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900">أعضاء الفريق والعُهد والتصفيات</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            صرف عهدة جديدة أو تصفية قديمة لكل عضو مع متابعة الإجمالي
+            صرف عهدة جديدة أو تصفية قديمة أو تحويل بين الأعضاء مع متابعة صافي كل عضو
           </p>
         </div>
         <button
@@ -115,7 +101,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                 statusFilter === 'active' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              النشطون ({members.length - inactiveCount})
+              النشطون ({activeCount})
             </button>
             <button
               type="button"
@@ -147,7 +133,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           <div className="space-y-1">
             <p className="text-sm font-bold text-slate-900">لم يتم إضافة أعضاء فريق بعد</p>
             <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-              أضف أعضاء فريق العمل بمسمياتهم الوظيفية لتتمكن من صرف عهدة جديدة أو تصفية قديمة ومتابعة إجمالي ما استلمه كل عضو.
+              أضف أعضاء فريق العمل بمسمياتهم الوظيفية لتتمكن من صرف عهدة جديدة أو تصفية قديمة أو تحويل المبالغ بينهم.
             </p>
           </div>
           <button
@@ -169,6 +155,9 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
             const stats = memberStats.get(member.id) || {
               newCustodyTotal: 0,
               oldSettlementTotal: 0,
+              transfersIn: 0,
+              transfersOut: 0,
+              netTransfers: 0,
               overallTotal: 0,
               count: 0,
             };
@@ -254,8 +243,8 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                     </div>
                   </div>
 
-                  {/* Separate totals breakdown */}
-                  <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-xs">
+                  {/* Separate totals breakdown including transfers */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 border-t border-slate-100 pt-2.5 text-xs">
                     <div>
                       <span className="text-slate-500 block">عهدة جديدة</span>
                       <span className="font-num font-bold text-[#0F2942]">
@@ -269,19 +258,45 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">الإجمالي الكلي</span>
-                      <span className="font-num font-bold text-slate-900">
-                        {formatAmount(stats.overallTotal)} {currencyLabel}
+                      <span className="text-slate-500 block">صافي التحويلات</span>
+                      <span
+                        className={`font-num font-bold ${
+                          stats.netTransfers > 0
+                            ? 'text-emerald-700'
+                            : stats.netTransfers < 0
+                            ? 'text-red-700'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {stats.netTransfers > 0
+                          ? `+${formatAmount(stats.netTransfers)}`
+                          : stats.netTransfers < 0
+                          ? `-${formatAmount(Math.abs(stats.netTransfers))}`
+                          : '0'}{' '}
+                        {currencyLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">الإجمالي الحالي</span>
+                      <span
+                        className={`font-num font-bold ${
+                          stats.overallTotal < 0 ? 'text-red-700' : 'text-slate-900'
+                        }`}
+                      >
+                        {stats.overallTotal < 0
+                          ? `-${formatAmount(Math.abs(stats.overallTotal))}`
+                          : formatAmount(stats.overallTotal)}{' '}
+                        {currencyLabel}
                       </span>
                     </div>
                   </div>
 
                   {member.isActive && (
-                    <div className="flex items-center gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
                         onClick={() => onDistributeToMember(member.id, 'new_custody')}
-                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#173A5E] transition-colors whitespace-nowrap cursor-pointer"
+                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F2942] px-3 py-2 text-xs font-semibold text-white hover:bg-[#173A5E] transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <Wallet className="h-3.5 w-3.5" />
                         <span>عهدة جديدة</span>
@@ -290,11 +305,22 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                       <button
                         type="button"
                         onClick={() => onDistributeToMember(member.id, 'old_settlement')}
-                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap cursor-pointer"
+                        className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <ReceiptText className="h-3.5 w-3.5 text-amber-700" />
                         <span>تصفية قديمة</span>
                       </button>
+
+                      {activeCount >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => onTransferFromMember(member.id)}
+                          className="flex-1 sm:flex-initial min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-sky-700" />
+                          <span>تحويل</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

@@ -70,7 +70,12 @@ export function computeRunningBalances(transactions: Transaction[]): Transaction
 
   let running = 0;
   const withBalance: TransactionWithBalance[] = chronological.map((tx) => {
-    running += tx.type === 'received' ? tx.amount : -tx.amount;
+    if (tx.type === 'received') {
+      running += tx.amount;
+    } else if (tx.type === 'distributed') {
+      running -= tx.amount;
+    }
+    // 'transfer' moves funds between team members without affecting my overall balance
     return {
       ...tx,
       balanceAfter: Math.round(running * 100) / 100,
@@ -78,4 +83,77 @@ export function computeRunningBalances(transactions: Transaction[]): Transaction
   });
 
   return withBalance.reverse();
+}
+
+export interface MemberBalanceStats {
+  newCustodyTotal: number;
+  oldSettlementTotal: number;
+  transfersIn: number;
+  transfersOut: number;
+  netTransfers: number;
+  overallTotal: number;
+  count: number;
+}
+
+export function computeMemberStatsMap(transactions: Transaction[]): Map<string, MemberBalanceStats> {
+  const map = new Map<string, MemberBalanceStats>();
+
+  const ensure = (memberId: string): MemberBalanceStats => {
+    const existing = map.get(memberId);
+    if (existing) return existing;
+    const fresh: MemberBalanceStats = {
+      newCustodyTotal: 0,
+      oldSettlementTotal: 0,
+      transfersIn: 0,
+      transfersOut: 0,
+      netTransfers: 0,
+      overallTotal: 0,
+      count: 0,
+    };
+    map.set(memberId, fresh);
+    return fresh;
+  };
+
+  for (const tx of transactions) {
+    if (tx.type === 'distributed' && tx.memberId) {
+      const stats = ensure(tx.memberId);
+      if (getOutgoingCategory(tx) === 'old_settlement') {
+        stats.oldSettlementTotal += tx.amount;
+      } else {
+        stats.newCustodyTotal += tx.amount;
+      }
+      stats.count += 1;
+    } else if (tx.type === 'transfer') {
+      if (tx.fromMemberId) {
+        const senderStats = ensure(tx.fromMemberId);
+        senderStats.transfersOut += tx.amount;
+        senderStats.count += 1;
+      }
+      if (tx.toMemberId) {
+        const receiverStats = ensure(tx.toMemberId);
+        receiverStats.transfersIn += tx.amount;
+        receiverStats.count += 1;
+      }
+    }
+  }
+
+  for (const [id, stats] of map.entries()) {
+    const newCustodyTotal = Math.round(stats.newCustodyTotal * 100) / 100;
+    const oldSettlementTotal = Math.round(stats.oldSettlementTotal * 100) / 100;
+    const transfersIn = Math.round(stats.transfersIn * 100) / 100;
+    const transfersOut = Math.round(stats.transfersOut * 100) / 100;
+    const netTransfers = Math.round((transfersIn - transfersOut) * 100) / 100;
+    const overallTotal = Math.round((newCustodyTotal + oldSettlementTotal + netTransfers) * 100) / 100;
+    map.set(id, {
+      newCustodyTotal,
+      oldSettlementTotal,
+      transfersIn,
+      transfersOut,
+      netTransfers,
+      overallTotal,
+      count: stats.count,
+    });
+  }
+
+  return map;
 }
