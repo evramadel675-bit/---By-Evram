@@ -9,7 +9,7 @@ import {
   Save,
   Upload,
 } from 'lucide-react';
-import { AppSettings, CustodyData, TransactionWithBalance } from '../types';
+import { AppSettings, CustodyData, TransactionWithBalance, WeeklyTotals } from '../types';
 import { exportJsonBackup, exportTransactionsCsv } from '../utils/exportUtils';
 import { validateBackupPayload } from '../utils/storage';
 import { PWAInstallBanner } from './PWAInstallBanner';
@@ -17,13 +17,7 @@ import { PWAInstallBanner } from './PWAInstallBanner';
 interface BackupAndSettingsSectionProps {
   data: CustodyData;
   transactionsWithBalance: TransactionWithBalance[];
-  totals: {
-    totalReceived: number;
-    totalDistributed: number;
-    totalNewCustody: number;
-    totalOldSettlement: number;
-    availableBalance: number;
-  };
+  totals: WeeklyTotals;
   onImportBackup: (imported: CustodyData) => void;
   onUpdateSettings: (settings: AppSettings) => void;
   onResetAll: () => void;
@@ -146,7 +140,9 @@ export const BackupAndSettingsSection: React.FC<BackupAndSettingsSectionProps> =
           <button
             type="button"
             onClick={() => {
-              exportTransactionsCsv(transactionsWithBalance, totals, data.settings.currencyLabel);
+              exportTransactionsCsv(transactionsWithBalance, totals, data.settings.currencyLabel, {
+                weekLabel: `الأسبوع ${data.currentWeekNumber}`,
+              });
               setFeedback({ type: 'success', message: 'تم تصدير تقرير الإكسل (CSV) بنجاح.' });
             }}
             className="min-h-[48px] flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
@@ -179,8 +175,14 @@ export const BackupAndSettingsSection: React.FC<BackupAndSettingsSectionProps> =
               <p className="font-bold">تأكيد استبدال البيانات الحالية</p>
               <p className="mt-1 text-xs leading-relaxed">
                 يحتوي الملف المحدد على <strong className="font-num">{pendingImport.members.length}</strong> عضو و{' '}
-                <strong className="font-num">{pendingImport.transactions.length}</strong> حركة مالية. سيؤدي الاستيراد إلى
-                استبدال البيانات المحفوظة حالياً بهذه النسخة.
+                <strong className="font-num">{pendingImport.transactions.length}</strong> حركة مالية
+                {pendingImport.archives.length > 0 && (
+                  <>
+                    {' '}
+                    و <strong className="font-num">{pendingImport.archives.length}</strong> أسبوع مؤرشف
+                  </>
+                )}
+                . سيؤدي الاستيراد إلى استبدال البيانات المحفوظة حالياً بهذه النسخة.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -270,7 +272,7 @@ export const BackupAndSettingsSection: React.FC<BackupAndSettingsSectionProps> =
           <div>
             <h2 className="text-base font-bold text-red-700">إعادة ضبط التطبيق ومسح البيانات</h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              يحذف جميع أعضاء الفريق وسجل الحركات من هذا الجهاز. يُنصح بتصدير نسخة احتياطية JSON قبل المسح.
+              يحذف جميع أعضاء الفريق وسجل الحركات والأسابيع المؤرشفة من هذا الجهاز. يُنصح بتصدير نسخة احتياطية JSON قبل المسح.
             </p>
           </div>
           {!showResetConfirm && (

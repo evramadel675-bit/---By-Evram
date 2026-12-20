@@ -1,4 +1,12 @@
-import { CustodyData, OutgoingCategory, Transaction } from '../types';
+import {
+  CustodyData,
+  MemberWeekSnapshot,
+  OutgoingCategory,
+  Transaction,
+  WeeklyArchiveEntry,
+  WeeklyTotals,
+} from '../types';
+import { computeMemberStatsMap, computeWeeklyTotals, getCurrentLocalDateTimeInput } from './formatters';
 
 const STORAGE_KEY = 'ohda_custody_app_v1';
 
@@ -8,40 +16,217 @@ export const DEFAULT_SETTINGS = {
   defaultSourceName: 'المهندس مصطفى ماهر',
 };
 
-export const INITIAL_CUSTODY_DATA: CustodyData = {
-  version: 1,
-  members: [],
-  transactions: [],
-  settings: DEFAULT_SETTINGS,
-};
+export function createInitialCustodyData(): CustodyData {
+  return {
+    version: 2,
+    members: [],
+    transactions: [],
+    settings: DEFAULT_SETTINGS,
+    currentWeekNumber: 1,
+    currentWeekStartDate: getCurrentLocalDateTimeInput(),
+    openingBalance: 0,
+    archives: [],
+  };
+}
+
+export const INITIAL_CUSTODY_DATA: CustodyData = createInitialCustodyData();
 
 function normalizeTransaction(tx: Transaction): Transaction {
+  const base: Transaction = {
+    id: String(tx.id),
+    type: tx.type,
+    amount: Number(tx.amount),
+    dateTime: String(tx.dateTime),
+    personName: String(tx.personName),
+    jobTitle: typeof tx.jobTitle === 'string' ? tx.jobTitle : '',
+    memberId: typeof tx.memberId === 'string' ? tx.memberId : undefined,
+    notes: typeof tx.notes === 'string' ? tx.notes : '',
+    createdAt: typeof tx.createdAt === 'string' ? tx.createdAt : new Date().toISOString(),
+  };
+
   if (tx.type === 'distributed') {
     const category: OutgoingCategory =
       tx.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
-    return { ...tx, outgoingCategory: category };
+    base.outgoingCategory = category;
   }
-  return tx;
+
+  if (tx.type === 'transfer') {
+    base.fromMemberId = typeof tx.fromMemberId === 'string' ? tx.fromMemberId : undefined;
+    base.fromPersonName = typeof tx.fromPersonName === 'string' ? tx.fromPersonName : '';
+    base.fromJobTitle = typeof tx.fromJobTitle === 'string' ? tx.fromJobTitle : '';
+    base.toMemberId = typeof tx.toMemberId === 'string' ? tx.toMemberId : undefined;
+    base.toPersonName = typeof tx.toPersonName === 'string' ? tx.toPersonName : '';
+    base.toJobTitle = typeof tx.toJobTitle === 'string' ? tx.toJobTitle : '';
+  }
+
+  return base;
+}
+
+function getEarliestTransactionDate(transactions: Transaction[]): string {
+  if (transactions.length === 0) return getCurrentLocalDateTimeInput();
+  let earliest = transactions[0].dateTime;
+  let earliestTime = new Date(earliest).getTime();
+  for (const tx of transactions) {
+    const t = new Date(tx.dateTime).getTime();
+    if (!Number.isNaN(t) && (Number.isNaN(earliestTime) || t < earliestTime)) {
+      earliest = tx.dateTime;
+      earliestTime = t;
+    }
+  }
+  return earliest || getCurrentLocalDateTimeInput();
+}
+
+function isValidTransactionObject(t: unknown): t is Transaction {
+  if (!t || typeof t !== 'object') return false;
+  const tx = t as Record<string, unknown>;
+  return (
+    typeof tx.id === 'string' &&
+    (tx.type === 'received' || tx.type === 'distributed' || tx.type === 'transfer') &&
+    typeof tx.amount === 'number' &&
+    !Number.isNaN(tx.amount) &&
+    tx.amount > 0 &&
+    typeof tx.dateTime === 'string' &&
+    typeof tx.personName === 'string'
+  );
+}
+
+function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const entry = raw as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || typeof entry.weekNumber !== 'number') {
+    return null;
+  }
+
+  const rawTxs = Array.isArray(entry.transactions) ? entry.transactions : [];
+  const transactions = rawTxs.filter(isValidTransactionObject).map(normalizeTransaction);
+  const openingBalance =
+    typeof entry.openingBalance === 'number' && !Number.isNaN(entry.openingBalance)
+      ? entry.openingBalance
+      : 0;
+
+  const computedTotals = computeWeeklyTotals(transactions, openingBalance);
+  const rawTotals = (entry.totals && typeof entry.totals === 'object' ? entry.totals : {}) as Partial<WeeklyTotals>;
+  const totals: WeeklyTotals = {
+    openingBalance: typeof rawTotals.openingBalance === 'number' ? rawTotals.openingBalance : computedTotals.openingBalance,
+    totalReceived: typeof rawTotals.totalReceived === 'number' ? rawTotals.totalReceived : computedTotals.totalReceived,
+    totalDistributed:
+      typeof rawTotals.totalDistributed === 'number' ? rawTotals.totalDistributed : computedTotals.totalDistributed,
+    totalNewCustody:
+      typeof rawTotals.totalNewCustody === 'number' ? rawTotals.totalNewCustody : computedTotals.totalNewCustody,
+    totalOldSettlement:
+      typeof rawTotals.totalOldSettlement === 'number'
+        ? rawTotals.totalOldSettlement
+        : computedTotals.totalOldSettlement,
+    totalTransfers: typeof rawTotals.totalTransfers === 'number' ? rawTotals.totalTransfers : computedTotals.totalTransfers,
+    availableBalance:
+      typeof rawTotals.availableBalance === 'number' ? rawTotals.availableBalance : computedTotals.availableBalance,
+    receivedCount: typeof rawTotals.receivedCount === 'number' ? rawTotals.receivedCount : computedTotals.receivedCount,
+    distributedCount:
+      typeof rawTotals.distributedCount === 'number' ? rawTotals.distributedCount : computedTotals.distributedCount,
+    newCustodyCount:
+      typeof rawTotals.newCustodyCount === 'number' ? rawTotals.newCustodyCount : computedTotals.newCustodyCount,
+    oldSettlementCount:
+      typeof rawTotals.oldSettlementCount === 'number'
+        ? rawTotals.oldSettlementCount
+        : computedTotals.oldSettlementCount,
+    transferCount: typeof rawTotals.transferCount === 'number' ? rawTotals.transferCount : computedTotals.transferCount,
+  };
+
+  let memberSnapshots: MemberWeekSnapshot[] = [];
+  if (Array.isArray(entry.memberSnapshots)) {
+    memberSnapshots = entry.memberSnapshots
+      .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
+      .map((s) => ({
+        memberId: typeof s.memberId === 'string' ? s.memberId : '',
+        name: typeof s.name === 'string' ? s.name : '—',
+        jobTitle: typeof s.jobTitle === 'string' ? s.jobTitle : '',
+        newCustodyTotal: typeof s.newCustodyTotal === 'number' ? s.newCustodyTotal : 0,
+        oldSettlementTotal: typeof s.oldSettlementTotal === 'number' ? s.oldSettlementTotal : 0,
+        transfersIn: typeof s.transfersIn === 'number' ? s.transfersIn : 0,
+        transfersOut: typeof s.transfersOut === 'number' ? s.transfersOut : 0,
+        netTransfers: typeof s.netTransfers === 'number' ? s.netTransfers : 0,
+        overallTotal: typeof s.overallTotal === 'number' ? s.overallTotal : 0,
+        count: typeof s.count === 'number' ? s.count : 0,
+      }));
+  } else {
+    const statsMap = computeMemberStatsMap(transactions);
+    statsMap.forEach((stats, memberId) => {
+      const tx = transactions.find(
+        (t) => t.memberId === memberId || t.fromMemberId === memberId || t.toMemberId === memberId
+      );
+      const name =
+        tx?.memberId === memberId
+          ? tx.personName
+          : tx?.fromMemberId === memberId
+          ? tx.fromPersonName || '—'
+          : tx?.toPersonName || '—';
+      const jobTitle =
+        tx?.memberId === memberId
+          ? tx.jobTitle
+          : tx?.fromMemberId === memberId
+          ? tx.fromJobTitle || ''
+          : tx?.toJobTitle || '';
+      memberSnapshots.push({ memberId, name, jobTitle, ...stats });
+    });
+  }
+
+  return {
+    id: entry.id,
+    weekNumber: entry.weekNumber,
+    label: typeof entry.label === 'string' ? entry.label : '',
+    notes: typeof entry.notes === 'string' ? entry.notes : '',
+    startDate: typeof entry.startDate === 'string' ? entry.startDate : getEarliestTransactionDate(transactions),
+    endDate: typeof entry.endDate === 'string' ? entry.endDate : getCurrentLocalDateTimeInput(),
+    openingBalance,
+    carryOverApplied: typeof entry.carryOverApplied === 'boolean' ? entry.carryOverApplied : false,
+    carriedOverAmount:
+      typeof entry.carriedOverAmount === 'number' && !Number.isNaN(entry.carriedOverAmount)
+        ? entry.carriedOverAmount
+        : 0,
+    totals,
+    memberSnapshots,
+    transactions,
+  };
 }
 
 export function loadCustodyData(): CustodyData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_CUSTODY_DATA;
+    if (!raw) return createInitialCustodyData();
     const parsed = JSON.parse(raw) as Partial<CustodyData>;
+    const transactions = Array.isArray(parsed.transactions)
+      ? parsed.transactions.filter(isValidTransactionObject).map(normalizeTransaction)
+      : [];
+    const archives = Array.isArray(parsed.archives)
+      ? parsed.archives
+          .map(normalizeArchiveEntry)
+          .filter((a): a is WeeklyArchiveEntry => a !== null)
+      : [];
+
     return {
-      version: typeof parsed.version === 'number' ? parsed.version : 1,
+      version: 2,
       members: Array.isArray(parsed.members) ? parsed.members : [],
-      transactions: Array.isArray(parsed.transactions)
-        ? parsed.transactions.map(normalizeTransaction)
-        : [],
+      transactions,
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
       },
+      currentWeekNumber:
+        typeof parsed.currentWeekNumber === 'number' && parsed.currentWeekNumber >= 1
+          ? Math.floor(parsed.currentWeekNumber)
+          : archives.length + 1,
+      currentWeekStartDate:
+        typeof parsed.currentWeekStartDate === 'string' && parsed.currentWeekStartDate.trim()
+          ? parsed.currentWeekStartDate
+          : getEarliestTransactionDate(transactions),
+      openingBalance:
+        typeof parsed.openingBalance === 'number' && !Number.isNaN(parsed.openingBalance)
+          ? Math.round(parsed.openingBalance * 100) / 100
+          : 0,
+      archives,
     };
   } catch {
-    return INITIAL_CUSTODY_DATA;
+    return createInitialCustodyData();
   }
 }
 
@@ -79,22 +264,17 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
   }
 
   for (const t of candidate.transactions) {
-    if (!t || typeof t !== 'object') {
-      return { valid: false, error: 'يوجد سجل حركة غير صالح داخل الملف.' };
-    }
-    const tx = t as Record<string, unknown>;
-    if (
-      typeof tx.id !== 'string' ||
-      (tx.type !== 'received' && tx.type !== 'distributed' && tx.type !== 'transfer') ||
-      typeof tx.amount !== 'number' ||
-      Number.isNaN(tx.amount) ||
-      tx.amount <= 0 ||
-      typeof tx.dateTime !== 'string' ||
-      typeof tx.personName !== 'string'
-    ) {
+    if (!isValidTransactionObject(t)) {
       return { valid: false, error: 'بيانات إحدى الحركات المالية غير صالحة.' };
     }
   }
+
+  const transactions = candidate.transactions.map(normalizeTransaction);
+  const archives = Array.isArray(candidate.archives)
+    ? candidate.archives
+        .map(normalizeArchiveEntry)
+        .filter((a): a is WeeklyArchiveEntry => a !== null)
+    : [];
 
   const rawSettings = (candidate.settings && typeof candidate.settings === 'object' ? candidate.settings : {}) as Record<
     string,
@@ -104,7 +284,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
   return {
     valid: true,
     data: {
-      version: 1,
+      version: 2,
       members: candidate.members.map((m) => ({
         id: String(m.id),
         name: String(m.name),
@@ -112,31 +292,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
         isActive: typeof m.isActive === 'boolean' ? m.isActive : true,
         createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date().toISOString(),
       })),
-      transactions: candidate.transactions.map((t) => {
-        const base: Transaction = {
-          id: String(t.id),
-          type: t.type,
-          amount: Number(t.amount),
-          dateTime: String(t.dateTime),
-          personName: String(t.personName),
-          jobTitle: typeof t.jobTitle === 'string' ? t.jobTitle : '',
-          memberId: typeof t.memberId === 'string' ? t.memberId : undefined,
-          notes: typeof t.notes === 'string' ? t.notes : '',
-          createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
-        };
-        if (t.type === 'distributed') {
-          base.outgoingCategory = t.outgoingCategory === 'old_settlement' ? 'old_settlement' : 'new_custody';
-        }
-        if (t.type === 'transfer') {
-          base.fromMemberId = typeof t.fromMemberId === 'string' ? t.fromMemberId : undefined;
-          base.fromPersonName = typeof t.fromPersonName === 'string' ? t.fromPersonName : '';
-          base.fromJobTitle = typeof t.fromJobTitle === 'string' ? t.fromJobTitle : '';
-          base.toMemberId = typeof t.toMemberId === 'string' ? t.toMemberId : undefined;
-          base.toPersonName = typeof t.toPersonName === 'string' ? t.toPersonName : '';
-          base.toJobTitle = typeof t.toJobTitle === 'string' ? t.toJobTitle : '';
-        }
-        return base;
-      }),
+      transactions,
       settings: {
         currencyLabel:
           typeof rawSettings.currencyLabel === 'string' && rawSettings.currencyLabel.trim()
@@ -151,6 +307,19 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
             ? rawSettings.defaultSourceName.trim()
             : DEFAULT_SETTINGS.defaultSourceName,
       },
+      currentWeekNumber:
+        typeof candidate.currentWeekNumber === 'number' && candidate.currentWeekNumber >= 1
+          ? Math.floor(candidate.currentWeekNumber)
+          : archives.length + 1,
+      currentWeekStartDate:
+        typeof candidate.currentWeekStartDate === 'string' && candidate.currentWeekStartDate.trim()
+          ? candidate.currentWeekStartDate
+          : getEarliestTransactionDate(transactions),
+      openingBalance:
+        typeof candidate.openingBalance === 'number' && !Number.isNaN(candidate.openingBalance)
+          ? Math.round(candidate.openingBalance * 100) / 100
+          : 0,
+      archives,
     },
   };
 }

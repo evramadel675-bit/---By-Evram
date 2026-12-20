@@ -1,7 +1,9 @@
-import { CustodyData, TransactionWithBalance } from '../types';
+import { CustodyData, TransactionWithBalance, WeeklyArchiveEntry, WeeklyTotals } from '../types';
 import {
+  computeRunningBalances,
   formatAmount,
   formatDateArabic,
+  formatSignedAmount,
   formatTimeArabic,
   getOutgoingCategory,
   getOutgoingCategoryLabel,
@@ -47,22 +49,26 @@ function escapeCsvCell(value: string | number): string {
 
 export function exportTransactionsCsv(
   transactions: TransactionWithBalance[],
-  totals: {
-    totalReceived: number;
-    totalDistributed: number;
-    totalNewCustody: number;
-    totalOldSettlement: number;
-    availableBalance: number;
-  },
-  currencyLabel: string
+  totals: WeeklyTotals,
+  currencyLabel: string,
+  meta?: { title?: string; weekLabel?: string; filenamePrefix?: string }
 ): void {
-  const summaryRows = [
-    ['تقرير إدارة العهدة - By Evram', ''],
+  const summaryRows: (string | number)[][] = [
+    [meta?.title || 'تقرير إدارة العهدة - By Evram', ''],
+  ];
+
+  if (meta?.weekLabel) {
+    summaryRows.push(['الأسبوع', meta.weekLabel]);
+  }
+
+  summaryRows.push(
     ['تاريخ التصدير', new Date().toLocaleString('ar-EG')],
+    [`الرصيد الافتتاحي المرحّل (${currencyLabel})`, totals.openingBalance],
     [`إجمالي المستلم (${currencyLabel})`, totals.totalReceived],
     [`إجمالي المصروف / الموزع (${currencyLabel})`, totals.totalDistributed],
     [`إجمالي عهدة جديدة (${currencyLabel})`, totals.totalNewCustody],
     [`إجمالي تصفية قديمة (${currencyLabel})`, totals.totalOldSettlement],
+    [`إجمالي التحويلات الداخلية (${currencyLabel})`, totals.totalTransfers],
     [`الرصيد المتبقي (${currencyLabel})`, totals.availableBalance],
     [],
     [
@@ -76,8 +82,8 @@ export function exportTransactionsCsv(
       'الأثر على الرصيد',
       `الرصيد بعد الحركة (${currencyLabel})`,
       'ملاحظات / الغرض',
-    ],
-  ];
+    ]
+  );
 
   const dataRows = transactions.map((tx) => {
     if (tx.type === 'transfer') {
@@ -119,5 +125,100 @@ export function exportTransactionsCsv(
     .join('\r\n');
 
   const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
-  downloadBlob(blob, `ohda-report-${getTodayStamp()}.csv`);
+  downloadBlob(blob, `${meta?.filenamePrefix || 'ohda-report'}-${getTodayStamp()}.csv`);
+}
+
+export function exportArchivedWeekCsv(entry: WeeklyArchiveEntry, currencyLabel: string): void {
+  const txWithBalances = computeRunningBalances(entry.transactions, entry.openingBalance);
+  const weekTitle = entry.label
+    ? `الأسبوع ${entry.weekNumber} - ${entry.label}`
+    : `الأسبوع ${entry.weekNumber}`;
+
+  const headerRows: (string | number)[][] = [
+    ['أرشيف أسبوعي - إدارة العهدة - By Evram', ''],
+    ['الأسبوع', weekTitle],
+    ['الفترة', `من ${formatDateArabic(entry.startDate)} إلى ${formatDateArabic(entry.endDate)}`],
+    ['ملاحظات الأسبوع', entry.notes || '—'],
+    [
+      'تسوية الرصيد عند الإغلاق',
+      entry.carryOverApplied
+        ? `ترحيل الرصيد (${formatAmount(entry.carriedOverAmount)} ${currencyLabel})`
+        : 'تصفير الرصيد والبدء من صفر',
+    ],
+    [`الرصيد الافتتاحي (${currencyLabel})`, entry.openingBalance],
+    [`إجمالي المستلم (${currencyLabel})`, entry.totals.totalReceived],
+    [`إجمالي عهدة جديدة (${currencyLabel})`, entry.totals.totalNewCustody],
+    [`إجمالي تصفية قديمة (${currencyLabel})`, entry.totals.totalOldSettlement],
+    [`إجمالي التحويلات (${currencyLabel})`, entry.totals.totalTransfers],
+    [`الرصيد المتبقي (${currencyLabel})`, entry.totals.availableBalance],
+    [],
+    ['ملخص أعضاء الفريق لهذا الأسبوع'],
+    [
+      'الاسم',
+      'المسمى الوظيفي',
+      `عهدة جديدة (${currencyLabel})`,
+      `تصفية قديمة (${currencyLabel})`,
+      `صافي التحويلات (${currencyLabel})`,
+      `الإجمالي (${currencyLabel})`,
+    ],
+    ...entry.memberSnapshots.map((m) => [
+      m.name,
+      m.jobTitle,
+      formatAmount(m.newCustodyTotal),
+      formatAmount(m.oldSettlementTotal),
+      formatSignedAmount(m.netTransfers),
+      formatAmount(m.overallTotal),
+    ]),
+    [],
+    ['سجل الحركات التفصيلي'],
+    [
+      'التاريخ',
+      'الوقت',
+      'نوع الحركة',
+      'التصنيف',
+      'الاسم / الجهة',
+      'المسمى الوظيفي',
+      `المبلغ (${currencyLabel})`,
+      'الأثر على الرصيد',
+      `الرصيد بعد الحركة (${currencyLabel})`,
+      'ملاحظات / الغرض',
+    ],
+  ];
+
+  const txRows = txWithBalances.map((tx) => {
+    if (tx.type === 'transfer') {
+      return [
+        formatDateArabic(tx.dateTime),
+        formatTimeArabic(tx.dateTime),
+        'تحويل بين الأشخاص',
+        'تحويل داخلي',
+        `تحويل من ${tx.fromPersonName || '—'} إلى ${tx.toPersonName || '—'}`,
+        `${tx.fromJobTitle || '—'} ← ${tx.toJobTitle || '—'}`,
+        formatAmount(tx.amount),
+        '0 (تحويل داخلي)',
+        formatAmount(tx.balanceAfter),
+        tx.notes || '—',
+      ];
+    }
+    const isReceived = tx.type === 'received';
+    return [
+      formatDateArabic(tx.dateTime),
+      formatTimeArabic(tx.dateTime),
+      isReceived ? 'مستلم' : 'موزع',
+      isReceived ? 'استلام عهدة' : getOutgoingCategoryLabel(getOutgoingCategory(tx)),
+      tx.personName,
+      tx.jobTitle || (isReceived ? 'مصدر العهدة' : '—'),
+      formatAmount(tx.amount),
+      isReceived ? `+${tx.amount}` : `-${tx.amount}`,
+      formatAmount(tx.balanceAfter),
+      tx.notes || '—',
+    ];
+  });
+
+  const csvContent = [...headerRows, ...txRows]
+    .map((row) => row.map(escapeCsvCell).join(','))
+    .join('\r\n');
+
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
+  downloadBlob(blob, `ohda-week-${entry.weekNumber}-${getTodayStamp()}.csv`);
 }

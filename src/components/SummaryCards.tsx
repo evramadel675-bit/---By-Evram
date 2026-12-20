@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, Wallet } from
 import { formatAmount } from '../utils/formatters';
 
 interface SummaryCardsProps {
+  openingBalance: number;
   totalReceived: number;
   totalDistributed: number;
   totalNewCustody: number;
@@ -18,6 +19,7 @@ interface SummaryCardsProps {
 }
 
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
+  openingBalance,
   totalReceived,
   totalDistributed,
   totalNewCustody,
@@ -32,9 +34,10 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   sourceName,
 }) => {
   const isNegative = availableBalance < 0;
-  const isLow = !isNegative && totalReceived > 0 && availableBalance <= lowBalanceThreshold;
+  const totalAvailableFunds = openingBalance + totalReceived;
+  const isLow = !isNegative && totalAvailableFunds > 0 && availableBalance <= lowBalanceThreshold;
   const spentPercentage =
-    totalReceived > 0 ? Math.min(100, Math.round((totalDistributed / totalReceived) * 100)) : 0;
+    totalAvailableFunds > 0 ? Math.min(100, Math.round((totalDistributed / totalAvailableFunds) * 100)) : 0;
 
   return (
     <section aria-label="ملخص العهدة" className="space-y-4">
@@ -156,25 +159,38 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
             </span>
             <span className="text-sm font-medium text-slate-500">{currencyLabel}</span>
           </div>
-          <div className="mt-3 border-t border-slate-100 pt-3 text-xs flex items-center gap-1.5">
-            {isNegative ? (
-              <>
-                <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0" />
-                <span className="font-semibold text-red-700">رصيد بالسالب — يتطلب تغطية</span>
-              </>
-            ) : isLow ? (
-              <>
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                <span className="font-semibold text-amber-800">رصيد منخفض</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span className="text-slate-600">
-                  {totalReceived === 0 ? 'جاهز لاستلام أول عهدة' : 'الرصيد متاح للصرف'}
+          <div className="mt-3 border-t border-slate-100 pt-3 text-xs space-y-1">
+            {openingBalance !== 0 && (
+              <div className="flex items-center justify-between text-slate-600">
+                <span>رصيد مرحّل من الأسبوع السابق</span>
+                <span className="font-num font-semibold text-slate-900">
+                  {openingBalance > 0
+                    ? `+${formatAmount(openingBalance)}`
+                    : `-${formatAmount(Math.abs(openingBalance))}`}{' '}
+                  {currencyLabel}
                 </span>
-              </>
+              </div>
             )}
+            <div className="flex items-center gap-1.5">
+              {isNegative ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0" />
+                  <span className="font-semibold text-red-700">رصيد بالسالب — يتطلب تغطية</span>
+                </>
+              ) : isLow ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span className="font-semibold text-amber-800">رصيد منخفض</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="text-slate-600">
+                    {totalAvailableFunds === 0 ? 'جاهز لاستلام أول عهدة' : 'الرصيد متاح للصرف'}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>

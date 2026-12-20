@@ -1,4 +1,4 @@
-import { OutgoingCategory, Transaction, TransactionWithBalance } from '../types';
+import { OutgoingCategory, Transaction, TransactionWithBalance, WeeklyTotals } from '../types';
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -27,6 +27,12 @@ export function formatAmount(amount: number): string {
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);
+}
+
+export function formatSignedAmount(amount: number): string {
+  if (amount > 0) return `+${formatAmount(amount)}`;
+  if (amount < 0) return `-${formatAmount(Math.abs(amount))}`;
+  return '0';
 }
 
 export function formatDateArabic(dateTimeStr: string): string {
@@ -61,21 +67,75 @@ export function formatDateKey(dateTimeStr: string): string {
   return `${y}-${m}-${day}`;
 }
 
-export function computeRunningBalances(transactions: Transaction[]): TransactionWithBalance[] {
+export function computeWeeklyTotals(
+  transactions: Transaction[],
+  openingBalance = 0
+): WeeklyTotals {
+  let totalReceived = 0;
+  let totalNewCustody = 0;
+  let totalOldSettlement = 0;
+  let totalTransfers = 0;
+  let receivedCount = 0;
+  let newCustodyCount = 0;
+  let oldSettlementCount = 0;
+  let transferCount = 0;
+
+  for (const tx of transactions) {
+    if (tx.type === 'received') {
+      totalReceived += tx.amount;
+      receivedCount += 1;
+    } else if (tx.type === 'distributed') {
+      const category = getOutgoingCategory(tx);
+      if (category === 'old_settlement') {
+        totalOldSettlement += tx.amount;
+        oldSettlementCount += 1;
+      } else {
+        totalNewCustody += tx.amount;
+        newCustodyCount += 1;
+      }
+    } else if (tx.type === 'transfer') {
+      totalTransfers += tx.amount;
+      transferCount += 1;
+    }
+  }
+
+  const totalDistributed = totalNewCustody + totalOldSettlement;
+  const distributedCount = newCustodyCount + oldSettlementCount;
+  const safeOpening = Math.round(openingBalance * 100) / 100;
+
+  return {
+    openingBalance: safeOpening,
+    totalReceived: Math.round(totalReceived * 100) / 100,
+    totalDistributed: Math.round(totalDistributed * 100) / 100,
+    totalNewCustody: Math.round(totalNewCustody * 100) / 100,
+    totalOldSettlement: Math.round(totalOldSettlement * 100) / 100,
+    totalTransfers: Math.round(totalTransfers * 100) / 100,
+    availableBalance: Math.round((safeOpening + totalReceived - totalDistributed) * 100) / 100,
+    receivedCount,
+    distributedCount,
+    newCustodyCount,
+    oldSettlementCount,
+    transferCount,
+  };
+}
+
+export function computeRunningBalances(
+  transactions: Transaction[],
+  openingBalance = 0
+): TransactionWithBalance[] {
   const chronological = [...transactions].sort((a, b) => {
     const timeDiff = new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime();
     if (timeDiff !== 0) return timeDiff;
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   });
 
-  let running = 0;
+  let running = openingBalance;
   const withBalance: TransactionWithBalance[] = chronological.map((tx) => {
     if (tx.type === 'received') {
       running += tx.amount;
     } else if (tx.type === 'distributed') {
       running -= tx.amount;
     }
-    // 'transfer' moves funds between team members without affecting my overall balance
     return {
       ...tx,
       balanceAfter: Math.round(running * 100) / 100,

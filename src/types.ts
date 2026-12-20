@@ -35,15 +35,62 @@ export interface AppSettings {
   defaultSourceName: string;
 }
 
+export interface WeeklyTotals {
+  openingBalance: number;
+  totalReceived: number;
+  totalDistributed: number;
+  totalNewCustody: number;
+  totalOldSettlement: number;
+  totalTransfers: number;
+  availableBalance: number;
+  receivedCount: number;
+  distributedCount: number;
+  newCustodyCount: number;
+  oldSettlementCount: number;
+  transferCount: number;
+}
+
+export interface MemberWeekSnapshot {
+  memberId: string;
+  name: string;
+  jobTitle: string;
+  newCustodyTotal: number;
+  oldSettlementTotal: number;
+  transfersIn: number;
+  transfersOut: number;
+  netTransfers: number;
+  overallTotal: number;
+  count: number;
+}
+
+export interface WeeklyArchiveEntry {
+  id: string;
+  weekNumber: number;
+  label: string;
+  notes: string;
+  startDate: string;
+  endDate: string;
+  openingBalance: number;
+  carryOverApplied: boolean;
+  carriedOverAmount: number;
+  totals: WeeklyTotals;
+  memberSnapshots: MemberWeekSnapshot[];
+  transactions: Transaction[];
+}
+
 export interface CustodyData {
   version: number;
   members: TeamMember[];
   transactions: Transaction[];
   settings: AppSettings;
+  currentWeekNumber: number;
+  currentWeekStartDate: string;
+  openingBalance: number;
+  archives: WeeklyArchiveEntry[];
 }
 
 export interface TransactionWithBalance extends Transaction {
   balanceAfter: number;
 }
 
-export type ActiveTab = 'overview' | 'team' | 'history' | 'backup';
+export type ActiveTab = 'overview' | 'team' | 'history' | 'archive' | 'backup';
