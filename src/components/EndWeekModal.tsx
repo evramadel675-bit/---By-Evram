@@ -8,13 +8,18 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { OpenCustodyResolution, WeeklyTotals } from '../types';
+import { WeeklyTotals } from '../types';
 import {
   formatAmount,
   formatDateArabic,
   formatSignedAmount,
   OpenCustodyMemberInfo,
 } from '../utils/formatters';
+
+interface RolloverEntryState {
+  enabled: boolean;
+  amountStr: string;
+}
 
 interface EndWeekModalProps {
   isOpen: boolean;
@@ -23,7 +28,7 @@ interface EndWeekModalProps {
     label: string;
     notes: string;
     carryOver: boolean;
-    memberResolutions: Record<string, OpenCustodyResolution>;
+    memberRollovers: Record<string, number>;
   }) => void;
   weekNumber: number;
   weekStartDate: string;
@@ -49,58 +54,152 @@ export const EndWeekModal: React.FC<EndWeekModalProps> = ({
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [carryOver, setCarryOver] = useState(true);
-  const [memberResolutions, setMemberResolutions] = useState<Record<string, OpenCustodyResolution>>({});
+  const [rollovers, setRollovers] = useState<Record<string, RolloverEntryState>>({});
 
   useEffect(() => {
     if (isOpen) {
       setLabel('');
       setNotes('');
       setCarryOver(true);
-      const defaults: Record<string, OpenCustodyResolution> = {};
+      const defaults: Record<string, RolloverEntryState> = {};
       for (const m of openCustodyMembers) {
-        defaults[m.memberId] = 'carry_over';
+        defaults[m.memberId] = {
+          enabled: true,
+          amountStr: String(m.remainingAmount),
+        };
       }
-      setMemberResolutions(defaults);
+      setRollovers(defaults);
     }
   }, [isOpen, openCustodyMembers]);
 
-  const totalOpenCustodySum = useMemo(
-    () =>
-      Math.round(
-        openCustodyMembers.reduce((acc, m) => acc + m.remainingAmount, 0) * 100
-      ) / 100,
-    [openCustodyMembers]
-  );
+  const parseMemberRollover = (member: OpenCustodyMemberInfo): number => {
+    const state = rollovers[member.memberId];
+    if (!state || !state.enabled) return 0;
+    const raw = parseFloat(state.amountStr);
+    if (Number.isNaN(raw) || raw <= 0) return 0;
+    const clamped = Math.min(member.remainingAmount, Math.max(0, raw));
+    return Math.round(clamped * 100) / 100;
+  };
 
-  const carriedOverMembersCount = openCustodyMembers.filter(
-    (m) => (memberResolutions[m.memberId] || 'carry_over') === 'carry_over'
-  ).length;
-  const settledMembersCount = openCustodyMembers.length - carriedOverMembersCount;
+  const summaryStats = useMemo(() => {
+    let totalRemaining = 0;
+    let totalCarriedOver = 0;
+    let carriedMembersCount = 0;
+    let settledOnlyMembersCount = 0;
+
+    for (const m of openCustodyMembers) {
+      totalRemaining += m.remainingAmount;
+      const carried = parseMemberRollover(m);
+      totalCarriedOver += carried;
+      if (carried > 0) carriedMembersCount += 1;
+      else settledOnlyMembersCount += 1;
+    }
+
+    const safeRemaining = Math.round(totalRemaining * 100) / 100;
+    const safeCarried = Math.round(totalCarriedOver * 100) / 100;
+    const safeSettled = Math.max(0, Math.round((safeRemaining - safeCarried) * 100) / 100);
+
+    return {
+      totalRemaining: safeRemaining,
+      totalCarriedOver: safeCarried,
+      totalSettled: safeSettled,
+      carriedMembersCount,
+      settledOnlyMembersCount,
+    };
+  }, [openCustodyMembers, rollovers]);
 
   if (!isOpen) return null;
 
   const isNegative = totals.availableBalance < 0;
   const nextWeekNumber = weekNumber + 1;
 
-  const setAllResolutions = (resolution: OpenCustodyResolution) => {
-    const next: Record<string, OpenCustodyResolution> = {};
+  const handleCarryAll = () => {
+    const next: Record<string, RolloverEntryState> = {};
     for (const m of openCustodyMembers) {
-      next[m.memberId] = resolution;
+      next[m.memberId] = {
+        enabled: true,
+        amountStr: String(m.remainingAmount),
+      };
     }
-    setMemberResolutions(next);
+    setRollovers(next);
+  };
+
+  const handleZeroAll = () => {
+    const next: Record<string, RolloverEntryState> = {};
+    for (const m of openCustodyMembers) {
+      next[m.memberId] = {
+        enabled: false,
+        amountStr: '0',
+      };
+    }
+    setRollovers(next);
+  };
+
+  const handleToggleMember = (member: OpenCustodyMemberInfo) => {
+    setRollovers((prev) => {
+      const current = prev[member.memberId];
+      const nextEnabled = !(current?.enabled ?? true);
+      const currentNum = parseFloat(current?.amountStr || '0');
+      const restoredAmount =
+        nextEnabled && (Number.isNaN(currentNum) || currentNum <= 0)
+          ? String(member.remainingAmount)
+          : nextEnabled
+          ? String(Math.min(member.remainingAmount, currentNum))
+          : '0';
+      return {
+        ...prev,
+        [member.memberId]: {
+          enabled: nextEnabled,
+          amountStr: restoredAmount,
+        },
+      };
+    });
+  };
+
+  const handleAmountChange = (member: OpenCustodyMemberInfo, value: string) => {
+    if (value === '') {
+      setRollovers((prev) => ({
+        ...prev,
+        [member.memberId]: { enabled: true, amountStr: '' },
+      }));
+      return;
+    }
+    const parsed = parseFloat(value);
+    if (Number.isNaN(parsed)) return;
+    if (parsed > member.remainingAmount) {
+      setRollovers((prev) => ({
+        ...prev,
+        [member.memberId]: { enabled: true, amountStr: String(member.remainingAmount) },
+      }));
+      return;
+    }
+    if (parsed < 0) {
+      setRollovers((prev) => ({
+        ...prev,
+        [member.memberId]: { enabled: false, amountStr: '0' },
+      }));
+      return;
+    }
+    setRollovers((prev) => ({
+      ...prev,
+      [member.memberId]: {
+        enabled: parsed > 0,
+        amountStr: value,
+      },
+    }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalResolutions: Record<string, OpenCustodyResolution> = {};
+    const memberRollovers: Record<string, number> = {};
     for (const m of openCustodyMembers) {
-      finalResolutions[m.memberId] = memberResolutions[m.memberId] || 'carry_over';
+      memberRollovers[m.memberId] = parseMemberRollover(m);
     }
     onConfirm({
       label: label.trim(),
       notes: notes.trim(),
       carryOver,
-      memberResolutions: finalResolutions,
+      memberRollovers,
     });
     onClose();
   };
@@ -187,7 +286,7 @@ export const EndWeekModal: React.FC<EndWeekModalProps> = ({
             </div>
 
             <div className="flex items-center justify-between border-t border-slate-200 pt-2.5">
-              <span className="text-sm font-bold text-slate-900">الرصيد المتبقي الحالي</span>
+              <span className="text-sm font-bold text-slate-900">الرصيد المتبقي الحالي معي</span>
               <span
                 className={`font-num text-base font-bold ${
                   isNegative ? 'text-red-700' : 'text-slate-900'
@@ -198,39 +297,40 @@ export const EndWeekModal: React.FC<EndWeekModalProps> = ({
             </div>
           </div>
 
-          {/* Open Custody Checklist */}
+          {/* Open Custody Checklist with Per-Member Rollover Inputs */}
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-[#0F2942] shrink-0" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">المتبقية معهم عهدة</h3>
+                  <h3 className="text-sm font-bold text-slate-900">نقل باقي العهدة للأسبوع الجديد</h3>
                   {openCustodyMembers.length > 0 && (
                     <p className="text-[11px] text-slate-600">
-                      <strong className="font-num text-slate-900">{openCustodyMembers.length}</strong> شخص · الإجمالي:{' '}
+                      المتبقية معهم عهدة: <strong className="font-num text-slate-900">{openCustodyMembers.length}</strong> شخص ·
+                      الإجمالي:{' '}
                       <strong className="font-num text-[#0F2942]">
-                        {formatAmount(totalOpenCustodySum)} {currencyLabel}
+                        {formatAmount(summaryStats.totalRemaining)} {currencyLabel}
                       </strong>
                     </p>
                   )}
                 </div>
               </div>
 
-              {openCustodyMembers.length > 1 && (
+              {openCustodyMembers.length > 0 && (
                 <div className="flex items-center gap-1.5 text-[11px]">
                   <button
                     type="button"
-                    onClick={() => setAllResolutions('carry_over')}
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    onClick={handleCarryAll}
+                    className="min-h-[34px] rounded-md border border-[#0F2942]/30 bg-white px-2.5 py-1 font-semibold text-[#0F2942] hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                   >
                     ترحيل الكل
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAllResolutions('settled')}
-                    className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                    onClick={handleZeroAll}
+                    className="min-h-[34px] rounded-md border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                   >
-                    تسوية الكل
+                    عدم ترحيل / تصفير الكل
                   </button>
                 </div>
               )}
@@ -245,92 +345,131 @@ export const EndWeekModal: React.FC<EndWeekModalProps> = ({
             ) : (
               <div className="divide-y divide-slate-100">
                 {openCustodyMembers.map((member) => {
-                  const resolution = memberResolutions[member.memberId] || 'carry_over';
+                  const state = rollovers[member.memberId] || {
+                    enabled: true,
+                    amountStr: String(member.remainingAmount),
+                  };
+                  const carriedAmount = parseMemberRollover(member);
+                  const settledRemainder = Math.max(
+                    0,
+                    Math.round((member.remainingAmount - carriedAmount) * 100) / 100
+                  );
+
                   return (
-                    <div key={member.memberId} className="px-4 py-3 space-y-2.5">
+                    <div key={member.memberId} className="px-4 py-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 truncate">{member.name}</div>
-                          <div className="text-[11px] text-slate-500 flex items-center flex-wrap gap-x-1.5">
-                            <span>{member.jobTitle || 'عضو فريق'}</span>
-                            {member.openingBalance > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>
-                                  مرحّل: <span className="font-num">{formatAmount(member.openingBalance)}</span>
-                                </span>
-                              </>
-                            )}
-                            {member.newCustodyTotal > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>
-                                  جديدة: <span className="font-num">{formatAmount(member.newCustodyTotal)}</span>
-                                </span>
-                              </>
-                            )}
-                            {member.netTransfers !== 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>
-                                  تحويلات:{' '}
-                                  <span className="font-num">{formatSignedAmount(member.netTransfers)}</span>
-                                </span>
-                              </>
-                            )}
+                        <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={state.enabled}
+                            onChange={() => handleToggleMember(member)}
+                            className="mt-1 h-4 w-4 rounded border-slate-300 accent-[#0F2942] shrink-0 cursor-pointer"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900 truncate">{member.name}</div>
+                            <div className="text-[11px] text-slate-500 flex items-center flex-wrap gap-x-1.5">
+                              <span>{member.jobTitle || 'عضو فريق'}</span>
+                              {member.openingBalance > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    مرحّل سابقاً: <span className="font-num">{formatAmount(member.openingBalance)}</span>
+                                  </span>
+                                </>
+                              )}
+                              {member.newCustodyTotal > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    جديدة: <span className="font-num">{formatAmount(member.newCustodyTotal)}</span>
+                                  </span>
+                                </>
+                              )}
+                              {member.netTransfers !== 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    تحويلات:{' '}
+                                    <span className="font-num">{formatSignedAmount(member.netTransfers)}</span>
+                                  </span>
+                                </>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                        </label>
 
                         <div className="text-left shrink-0">
-                          <span className="font-num text-sm font-bold text-[#0F2942]">
+                          <span className="block text-[10px] text-slate-500">المتبقي الحالي</span>
+                          <span className="font-num text-sm font-bold text-slate-900">
                             {formatAmount(member.remainingAmount)}
                           </span>{' '}
                           <span className="text-[11px] text-slate-500">{currencyLabel}</span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-100 p-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMemberResolutions((prev) => ({
-                              ...prev,
-                              [member.memberId]: 'carry_over',
-                            }))
-                          }
-                          className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                            resolution === 'carry_over'
-                              ? 'bg-white text-[#0F2942] shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          ترحيل للأسبوع الجديد
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMemberResolutions((prev) => ({
-                              ...prev,
-                              [member.memberId]: 'settled',
-                            }))
-                          }
-                          className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                            resolution === 'settled'
-                              ? 'bg-white text-emerald-800 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          تمت التسوية / إغلاق
-                        </button>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pr-6">
+                        <div className="flex items-center gap-2 flex-1">
+                          <label
+                            htmlFor={`rollover-amount-${member.memberId}`}
+                            className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                          >
+                            مبلغ الترحيل
+                          </label>
+                          <input
+                            id={`rollover-amount-${member.memberId}`}
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max={member.remainingAmount}
+                            inputMode="decimal"
+                            disabled={!state.enabled}
+                            value={state.enabled ? state.amountStr : '0'}
+                            onChange={(e) => handleAmountChange(member, e.target.value)}
+                            className={`font-num w-full sm:w-32 min-h-[38px] rounded-lg border px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0F2942]/15 ${
+                              state.enabled
+                                ? 'border-slate-300 bg-white text-[#0F2942] focus:border-[#0F2942]'
+                                : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                            }`}
+                          />
+                          <span className="text-xs text-slate-500 shrink-0">{currencyLabel}</span>
+                        </div>
+
+                        <div className="text-[11px] flex items-center flex-wrap gap-x-2 shrink-0">
+                          <span className="text-[#0F2942] font-semibold">
+                            مُرحّل: <span className="font-num">{formatAmount(carriedAmount)}</span>
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className={settledRemainder > 0 ? 'text-emerald-800 font-semibold' : 'text-slate-500'}>
+                            مسوّى / مُغلق: <span className="font-num">{formatAmount(settledRemainder)}</span>
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );
                 })}
-                <div className="px-4 py-2 bg-slate-50/70 text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2">
-                  <span>سيتم ترحيل: <strong className="font-num text-[#0F2942]">{carriedOverMembersCount}</strong></span>
-                  <span aria-hidden="true">·</span>
-                  <span>تمت تسويته: <strong className="font-num text-emerald-800">{settledMembersCount}</strong></span>
+
+                <div className="px-4 py-2.5 bg-slate-50 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    إجمالي مبلغ الترحيل للأسبوع {nextWeekNumber}:{' '}
+                    <strong className="font-num text-[#0F2942]">
+                      {formatAmount(summaryStats.totalCarriedOver)} {currencyLabel}
+                    </strong>{' '}
+                    ({summaryStats.carriedMembersCount} عضو)
+                  </span>
+                  <span>
+                    إجمالي المسوّى / المُغلق:{' '}
+                    <strong className="font-num text-emerald-800">
+                      {formatAmount(summaryStats.totalSettled)} {currencyLabel}
+                    </strong>
+                  </span>
                 </div>
+              </div>
+            )}
+
+            {openCustodyMembers.length > 0 && (
+              <div className="px-4 py-2 bg-sky-50/70 border-t border-sky-100 text-[11px] text-sky-950">
+                المبلغ المرحّل يُسجّل كـ«رصيد مرحّل من الأسبوع السابق» لكل عضو ولا يُخصم مرة أخرى من رصيدك المتبقي مع{' '}
+                {sourceName}.
               </div>
             )}
           </div>

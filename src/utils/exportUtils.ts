@@ -173,12 +173,25 @@ export function exportArchivedWeekCsv(entry: WeeklyArchiveEntry, currencyLabel: 
       ? [
           [],
           ['المتبقية معهم عهدة عند إغلاق الأسبوع'],
-          ['الاسم', 'المسمى الوظيفي', `المبلغ المتبقي (${currencyLabel})`, 'الإجراء'],
+          [
+            'الاسم',
+            'المسمى الوظيفي',
+            `العهدة المتبقية قبل الترحيل (${currencyLabel})`,
+            `مُرحّل للأسبوع الجديد (${currencyLabel})`,
+            `مسوّى / مُغلق (${currencyLabel})`,
+            'الحالة',
+          ],
           ...entry.openCustodySnapshot.map((item) => [
             item.name,
             item.jobTitle || '—',
             formatAmount(item.remainingAmount),
-            item.resolution === 'settled' ? 'تمت التسوية / إغلاق' : 'ترحيل للأسبوع الجديد',
+            formatAmount(item.carriedOverAmount),
+            formatAmount(item.settledAmount),
+            item.resolution === 'settled'
+              ? 'تمت التسوية / إغلاق'
+              : item.resolution === 'partial'
+              ? 'ترحيل جزئي'
+              : 'ترحيل كامل',
           ]),
         ]
       : []),

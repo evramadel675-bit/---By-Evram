@@ -170,8 +170,10 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
               <tr className="bg-slate-100">
                 <th className="border border-slate-300 py-2 px-3">الاسم</th>
                 <th className="border border-slate-300 py-2 px-3">المسمى الوظيفي</th>
-                <th className="border border-slate-300 py-2 px-3 text-left">العهدة المتبقية ({currencyLabel})</th>
-                <th className="border border-slate-300 py-2 px-3 text-center">الإجراء</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">قبل الترحيل ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">مُرحّل ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">مسوّى / مُغلق ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-center">الحالة</th>
               </tr>
             </thead>
             <tbody>
@@ -179,11 +181,21 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
                 <tr key={item.memberId || item.name}>
                   <td className="border border-slate-300 py-1.5 px-3 font-semibold">{item.name}</td>
                   <td className="border border-slate-300 py-1.5 px-3">{item.jobTitle || '—'}</td>
-                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num font-bold">
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num">
                     {formatAmount(item.remainingAmount)}
                   </td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num font-bold">
+                    {formatAmount(item.carriedOverAmount)}
+                  </td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num">
+                    {formatAmount(item.settledAmount)}
+                  </td>
                   <td className="border border-slate-300 py-1.5 px-3 text-center">
-                    {item.resolution === 'settled' ? 'تمت التسوية / إغلاق' : 'مُرحّل للأسبوع التالي'}
+                    {item.resolution === 'settled'
+                      ? 'تمت التسوية / إغلاق'
+                      : item.resolution === 'partial'
+                      ? 'ترحيل جزئي'
+                      : 'ترحيل كامل'}
                   </td>
                 </tr>
               ))}

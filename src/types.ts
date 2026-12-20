@@ -2,8 +2,6 @@ export type TransactionType = 'received' | 'distributed' | 'transfer';
 
 export type OutgoingCategory = 'new_custody' | 'old_settlement';
 
-export type OpenCustodyResolution = 'carry_over' | 'settled';
-
 export interface TeamMember {
   id: string;
   name: string;
@@ -67,6 +65,8 @@ export interface MemberWeekSnapshot {
   count: number;
 }
 
+export type OpenCustodyResolution = 'carry_over' | 'partial' | 'settled';
+
 export interface OpenCustodySnapshotItem {
   memberId: string;
   name: string;
@@ -75,6 +75,8 @@ export interface OpenCustodySnapshotItem {
   newCustodyTotal: number;
   netTransfers: number;
   remainingAmount: number;
+  carriedOverAmount: number;
+  settledAmount: number;
   resolution: OpenCustodyResolution;
 }
 

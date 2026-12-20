@@ -107,16 +107,42 @@ function normalizeOpenCustodySnapshot(raw: unknown): OpenCustodySnapshotItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-    .map((item) => ({
-      memberId: typeof item.memberId === 'string' ? item.memberId : '',
-      name: typeof item.name === 'string' ? item.name : '—',
-      jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
-      openingBalance: typeof item.openingBalance === 'number' ? item.openingBalance : 0,
-      newCustodyTotal: typeof item.newCustodyTotal === 'number' ? item.newCustodyTotal : 0,
-      netTransfers: typeof item.netTransfers === 'number' ? item.netTransfers : 0,
-      remainingAmount: typeof item.remainingAmount === 'number' ? item.remainingAmount : 0,
-      resolution: item.resolution === 'settled' ? 'settled' : 'carry_over',
-    }));
+    .map((item) => {
+      const remainingAmount =
+        typeof item.remainingAmount === 'number' && !Number.isNaN(item.remainingAmount)
+          ? Math.max(0, Math.round(item.remainingAmount * 100) / 100)
+          : 0;
+
+      let carriedOverAmount: number;
+      if (typeof item.carriedOverAmount === 'number' && !Number.isNaN(item.carriedOverAmount)) {
+        carriedOverAmount = Math.min(remainingAmount, Math.max(0, Math.round(item.carriedOverAmount * 100) / 100));
+      } else if (item.resolution === 'settled') {
+        carriedOverAmount = 0;
+      } else {
+        carriedOverAmount = remainingAmount;
+      }
+
+      const settledAmount = Math.max(0, Math.round((remainingAmount - carriedOverAmount) * 100) / 100);
+      const resolution =
+        carriedOverAmount <= 0
+          ? 'settled'
+          : carriedOverAmount >= remainingAmount
+          ? 'carry_over'
+          : 'partial';
+
+      return {
+        memberId: typeof item.memberId === 'string' ? item.memberId : '',
+        name: typeof item.name === 'string' ? item.name : '—',
+        jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
+        openingBalance: typeof item.openingBalance === 'number' ? item.openingBalance : 0,
+        newCustodyTotal: typeof item.newCustodyTotal === 'number' ? item.newCustodyTotal : 0,
+        netTransfers: typeof item.netTransfers === 'number' ? item.netTransfers : 0,
+        remainingAmount,
+        carriedOverAmount,
+        settledAmount,
+        resolution,
+      };
+    });
 }
 
 function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {

@@ -209,7 +209,7 @@ export default function App() {
     label: string;
     notes: string;
     carryOver: boolean;
-    memberResolutions: Record<string, OpenCustodyResolution>;
+    memberRollovers: Record<string, number>;
   }) => {
     const endDate = getCurrentLocalDateTimeInput();
     const weekTotals = computeWeeklyTotals(data.transactions, data.openingBalance);
@@ -220,7 +220,6 @@ export default function App() {
       data.memberOpeningBalances
     );
 
-    // Snapshot every member who is active or had activity / opening balance in this week
     const snapshotIds = new Set<string>();
     const memberSnapshots: MemberWeekSnapshot[] = [];
     for (const member of data.members) {
@@ -263,15 +262,30 @@ export default function App() {
       memberSnapshots.push({ memberId, name, jobTitle, ...stats });
     });
 
-    const openCustodySnapshot: OpenCustodySnapshotItem[] = currentOpenCustody.map((item) => ({
-      ...item,
-      resolution: payload.memberResolutions[item.memberId] || 'carry_over',
-    }));
+    const openCustodySnapshot: OpenCustodySnapshotItem[] = currentOpenCustody.map((item) => {
+      const requested = payload.memberRollovers[item.memberId];
+      const safeCarry =
+        typeof requested === 'number' && !Number.isNaN(requested)
+          ? Math.min(item.remainingAmount, Math.max(0, Math.round(requested * 100) / 100))
+          : 0;
+      const settledAmount = Math.max(0, Math.round((item.remainingAmount - safeCarry) * 100) / 100);
+      const resolution: OpenCustodyResolution =
+        safeCarry <= 0 ? 'settled' : safeCarry >= item.remainingAmount ? 'carry_over' : 'partial';
+
+      return {
+        ...item,
+        carriedOverAmount: safeCarry,
+        settledAmount,
+        resolution,
+      };
+    });
 
     const nextMemberOpeningBalances: Record<string, number> = {};
+    let totalMembersCarried = 0;
     for (const item of openCustodySnapshot) {
-      if (item.resolution === 'carry_over' && item.remainingAmount > 0) {
-        nextMemberOpeningBalances[item.memberId] = item.remainingAmount;
+      if (item.carriedOverAmount > 0) {
+        nextMemberOpeningBalances[item.memberId] = item.carriedOverAmount;
+        totalMembersCarried += item.carriedOverAmount;
       }
     }
 
@@ -308,7 +322,7 @@ export default function App() {
     const carriedMembersCount = Object.keys(nextMemberOpeningBalances).length;
     setToastMessage(
       carriedMembersCount > 0
-        ? `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1} (ترحيل عهدة ${carriedMembersCount} عضو)`
+        ? `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1} (ترحيل ${formatAmount(Math.round(totalMembersCarried * 100) / 100)} ${data.settings.currencyLabel} لـ ${carriedMembersCount} عضو)`
         : `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1}`
     );
   };

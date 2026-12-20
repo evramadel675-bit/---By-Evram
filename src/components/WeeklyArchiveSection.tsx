@@ -322,10 +322,17 @@ export const WeeklyArchiveSection: React.FC<WeeklyArchiveSectionProps> = ({
                         {entry.openCustodySnapshot && entry.openCustodySnapshot.length > 0 && (
                           <span className="text-[11px] text-slate-600">
                             <strong className="font-num text-slate-900">{entry.openCustodySnapshot.length}</strong> شخص
-                            · الإجمالي:{' '}
+                            · مُرحّل:{' '}
                             <strong className="font-num text-[#0F2942]">
                               {formatAmount(
-                                entry.openCustodySnapshot.reduce((acc, item) => acc + item.remainingAmount, 0)
+                                entry.openCustodySnapshot.reduce((acc, item) => acc + item.carriedOverAmount, 0)
+                              )}{' '}
+                              {currencyLabel}
+                            </strong>
+                            {' · '}مسوّى:{' '}
+                            <strong className="font-num text-emerald-800">
+                              {formatAmount(
+                                entry.openCustodySnapshot.reduce((acc, item) => acc + item.settledAmount, 0)
                               )}{' '}
                               {currencyLabel}
                             </strong>
@@ -342,8 +349,10 @@ export const WeeklyArchiveSection: React.FC<WeeklyArchiveSectionProps> = ({
                               <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                                 <th className="py-2 px-3">الاسم</th>
                                 <th className="py-2 px-3">المسمى الوظيفي</th>
-                                <th className="py-2 px-3 text-left">العهدة المتبقية</th>
-                                <th className="py-2 px-3 text-center">الإجراء عند الإغلاق</th>
+                                <th className="py-2 px-3 text-left">قبل الترحيل</th>
+                                <th className="py-2 px-3 text-left">مُرحّل للأسبوع الجديد</th>
+                                <th className="py-2 px-3 text-left">مسوّى / مُغلق</th>
+                                <th className="py-2 px-3 text-center">الحالة</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -351,18 +360,30 @@ export const WeeklyArchiveSection: React.FC<WeeklyArchiveSectionProps> = ({
                                 <tr key={`${entry.id}-open-${item.memberId || item.name}`}>
                                   <td className="py-2 px-3 font-semibold text-slate-900">{item.name}</td>
                                   <td className="py-2 px-3 text-slate-500">{item.jobTitle || '—'}</td>
-                                  <td className="py-2 px-3 text-left font-num font-bold text-[#0F2942]">
+                                  <td className="py-2 px-3 text-left font-num text-slate-700">
                                     {formatAmount(item.remainingAmount)} {currencyLabel}
                                   </td>
-                                  <td className="py-2 px-3 text-center">
+                                  <td className="py-2 px-3 text-left font-num font-bold text-[#0F2942]">
+                                    {formatAmount(item.carriedOverAmount)} {currencyLabel}
+                                  </td>
+                                  <td className="py-2 px-3 text-left font-num text-emerald-800">
+                                    {formatAmount(item.settledAmount)} {currencyLabel}
+                                  </td>
+                                  <td className="py-2 px-3 text-center whitespace-nowrap">
                                     <span
                                       className={`font-semibold ${
-                                        item.resolution === 'settled' ? 'text-emerald-700' : 'text-[#0F2942]'
+                                        item.resolution === 'settled'
+                                          ? 'text-emerald-700'
+                                          : item.resolution === 'partial'
+                                          ? 'text-amber-800'
+                                          : 'text-[#0F2942]'
                                       }`}
                                     >
                                       {item.resolution === 'settled'
                                         ? 'تمت التسوية / إغلاق'
-                                        : 'مُرحّل للأسبوع التالي'}
+                                        : item.resolution === 'partial'
+                                        ? 'ترحيل جزئي'
+                                        : 'ترحيل كامل'}
                                     </span>
                                   </td>
                                 </tr>
