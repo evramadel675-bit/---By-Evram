@@ -29,6 +29,8 @@ import {
   AppSettings,
   CustodyData,
   MemberWeekSnapshot,
+  OpenCustodyResolution,
+  OpenCustodySnapshotItem,
   OutgoingCategory,
   TeamMember,
   Transaction,
@@ -43,6 +45,7 @@ import {
   formatSignedAmount,
   generateId,
   getCurrentLocalDateTimeInput,
+  getOpenCustodyMembers,
   getOutgoingCategoryLabel,
 } from './utils/formatters';
 import {
@@ -96,8 +99,13 @@ export default function App() {
   );
 
   const memberStatsMap = useMemo(
-    () => computeMemberStatsMap(data.transactions),
-    [data.transactions]
+    () => computeMemberStatsMap(data.transactions, data.memberOpeningBalances),
+    [data.transactions, data.memberOpeningBalances]
+  );
+
+  const openCustodyMembers = useMemo(
+    () => getOpenCustodyMembers(data.members, data.transactions, data.memberOpeningBalances),
+    [data.members, data.transactions, data.memberOpeningBalances]
   );
 
   const totals = useMemo(
@@ -197,12 +205,22 @@ export default function App() {
     );
   };
 
-  const handleEndWeek = (payload: { label: string; notes: string; carryOver: boolean }) => {
+  const handleEndWeek = (payload: {
+    label: string;
+    notes: string;
+    carryOver: boolean;
+    memberResolutions: Record<string, OpenCustodyResolution>;
+  }) => {
     const endDate = getCurrentLocalDateTimeInput();
     const weekTotals = computeWeeklyTotals(data.transactions, data.openingBalance);
-    const statsMap = computeMemberStatsMap(data.transactions);
+    const statsMap = computeMemberStatsMap(data.transactions, data.memberOpeningBalances);
+    const currentOpenCustody = getOpenCustodyMembers(
+      data.members,
+      data.transactions,
+      data.memberOpeningBalances
+    );
 
-    // Snapshot every member who is active or had activity in this week
+    // Snapshot every member who is active or had activity / opening balance in this week
     const snapshotIds = new Set<string>();
     const memberSnapshots: MemberWeekSnapshot[] = [];
     for (const member of data.members) {
@@ -213,17 +231,18 @@ export default function App() {
           memberId: member.id,
           name: member.name,
           jobTitle: member.jobTitle,
+          openingBalance: stats?.openingBalance || 0,
           newCustodyTotal: stats?.newCustodyTotal || 0,
           oldSettlementTotal: stats?.oldSettlementTotal || 0,
           transfersIn: stats?.transfersIn || 0,
           transfersOut: stats?.transfersOut || 0,
           netTransfers: stats?.netTransfers || 0,
+          openCustody: stats?.openCustody || 0,
           overallTotal: stats?.overallTotal || 0,
           count: stats?.count || 0,
         });
       }
     }
-    // Also preserve any deleted member who still had transactions in this week
     statsMap.forEach((stats, memberId) => {
       if (snapshotIds.has(memberId)) return;
       const sampleTx = data.transactions.find(
@@ -244,6 +263,18 @@ export default function App() {
       memberSnapshots.push({ memberId, name, jobTitle, ...stats });
     });
 
+    const openCustodySnapshot: OpenCustodySnapshotItem[] = currentOpenCustody.map((item) => ({
+      ...item,
+      resolution: payload.memberResolutions[item.memberId] || 'carry_over',
+    }));
+
+    const nextMemberOpeningBalances: Record<string, number> = {};
+    for (const item of openCustodySnapshot) {
+      if (item.resolution === 'carry_over' && item.remainingAmount > 0) {
+        nextMemberOpeningBalances[item.memberId] = item.remainingAmount;
+      }
+    }
+
     const carriedOverAmount = payload.carryOver ? weekTotals.availableBalance : 0;
     const closedWeekNumber = data.currentWeekNumber;
 
@@ -255,10 +286,12 @@ export default function App() {
       startDate: data.currentWeekStartDate,
       endDate,
       openingBalance: data.openingBalance,
+      memberOpeningBalances: { ...data.memberOpeningBalances },
       carryOverApplied: payload.carryOver,
       carriedOverAmount,
       totals: weekTotals,
       memberSnapshots,
+      openCustodySnapshot,
       transactions: [...data.transactions],
     };
 
@@ -268,13 +301,15 @@ export default function App() {
       currentWeekNumber: prev.currentWeekNumber + 1,
       currentWeekStartDate: endDate,
       openingBalance: carriedOverAmount,
+      memberOpeningBalances: nextMemberOpeningBalances,
       archives: [archiveEntry, ...prev.archives],
     }));
 
+    const carriedMembersCount = Object.keys(nextMemberOpeningBalances).length;
     setToastMessage(
-      payload.carryOver
-        ? `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1} (مرحل: ${formatAmount(carriedOverAmount)} ${data.settings.currencyLabel})`
-        : `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1} برصيد 0`
+      carriedMembersCount > 0
+        ? `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1} (ترحيل عهدة ${carriedMembersCount} عضو)`
+        : `تم إغلاق الأسبوع ${closedWeekNumber} وبدء الأسبوع ${closedWeekNumber + 1}`
     );
   };
 
@@ -289,6 +324,7 @@ export default function App() {
         currentWeekNumber: latestArchive.weekNumber,
         currentWeekStartDate: latestArchive.startDate,
         openingBalance: latestArchive.openingBalance,
+        memberOpeningBalances: latestArchive.memberOpeningBalances || {},
         transactions: [...newCurrentTxs, ...latestArchive.transactions],
         archives: remainingArchives,
       };
@@ -581,6 +617,7 @@ export default function App() {
                     compact
                     members={data.members}
                     transactions={data.transactions}
+                    memberOpeningBalances={data.memberOpeningBalances}
                     currencyLabel={data.settings.currencyLabel}
                     onAddMember={() => {
                       setEditingMember(null);
@@ -616,6 +653,7 @@ export default function App() {
             <TeamManagementSection
               members={data.members}
               transactions={data.transactions}
+              memberOpeningBalances={data.memberOpeningBalances}
               currencyLabel={data.settings.currencyLabel}
               onAddMember={() => {
                 setEditingMember(null);
@@ -754,6 +792,7 @@ export default function App() {
           weekNumber={data.currentWeekNumber}
           weekStartDate={data.currentWeekStartDate}
           totals={totals}
+          openCustodyMembers={openCustodyMembers}
           transactionCount={data.transactions.length}
           sourceName={data.settings.defaultSourceName}
           currencyLabel={data.settings.currencyLabel}
@@ -794,7 +833,11 @@ export default function App() {
         }
         totals={printArchiveEntry ? printArchiveEntry.totals : totals}
         members={data.members}
+        memberOpeningBalances={
+          printArchiveEntry ? printArchiveEntry.memberOpeningBalances : data.memberOpeningBalances
+        }
         memberSnapshots={printArchiveEntry ? printArchiveEntry.memberSnapshots : undefined}
+        openCustodySnapshot={printArchiveEntry ? printArchiveEntry.openCustodySnapshot : undefined}
         transactions={printableTransactions}
       />
     </>

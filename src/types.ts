@@ -2,6 +2,8 @@ export type TransactionType = 'received' | 'distributed' | 'transfer';
 
 export type OutgoingCategory = 'new_custody' | 'old_settlement';
 
+export type OpenCustodyResolution = 'carry_over' | 'settled';
+
 export interface TeamMember {
   id: string;
   name: string;
@@ -54,13 +56,26 @@ export interface MemberWeekSnapshot {
   memberId: string;
   name: string;
   jobTitle: string;
+  openingBalance: number;
   newCustodyTotal: number;
   oldSettlementTotal: number;
   transfersIn: number;
   transfersOut: number;
   netTransfers: number;
+  openCustody: number;
   overallTotal: number;
   count: number;
+}
+
+export interface OpenCustodySnapshotItem {
+  memberId: string;
+  name: string;
+  jobTitle: string;
+  openingBalance: number;
+  newCustodyTotal: number;
+  netTransfers: number;
+  remainingAmount: number;
+  resolution: OpenCustodyResolution;
 }
 
 export interface WeeklyArchiveEntry {
@@ -71,10 +86,12 @@ export interface WeeklyArchiveEntry {
   startDate: string;
   endDate: string;
   openingBalance: number;
+  memberOpeningBalances: Record<string, number>;
   carryOverApplied: boolean;
   carriedOverAmount: number;
   totals: WeeklyTotals;
   memberSnapshots: MemberWeekSnapshot[];
+  openCustodySnapshot: OpenCustodySnapshotItem[];
   transactions: Transaction[];
 }
 
@@ -86,6 +103,7 @@ export interface CustodyData {
   currentWeekNumber: number;
   currentWeekStartDate: string;
   openingBalance: number;
+  memberOpeningBalances: Record<string, number>;
   archives: WeeklyArchiveEntry[];
 }
 

@@ -16,6 +16,7 @@ import { computeMemberStatsMap, formatAmount } from '../utils/formatters';
 interface TeamManagementSectionProps {
   members: TeamMember[];
   transactions: Transaction[];
+  memberOpeningBalances?: Record<string, number>;
   currencyLabel: string;
   onAddMember: () => void;
   onEditMember: (member: TeamMember) => void;
@@ -29,6 +30,7 @@ interface TeamManagementSectionProps {
 export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   members,
   transactions,
+  memberOpeningBalances = {},
   currencyLabel,
   onAddMember,
   onEditMember,
@@ -42,7 +44,10 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('active');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const memberStats = useMemo(() => computeMemberStatsMap(transactions), [transactions]);
+  const memberStats = useMemo(
+    () => computeMemberStatsMap(transactions, memberOpeningBalances),
+    [transactions, memberOpeningBalances]
+  );
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -153,11 +158,13 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div className="divide-y divide-slate-100">
           {filteredMembers.map((member) => {
             const stats = memberStats.get(member.id) || {
+              openingBalance: 0,
               newCustodyTotal: 0,
               oldSettlementTotal: 0,
               transfersIn: 0,
               transfersOut: 0,
               netTransfers: 0,
+              openCustody: 0,
               overallTotal: 0,
               count: 0,
             };
@@ -185,6 +192,17 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                         <span>
                           عدد الحركات: <strong className="font-num text-slate-700">{stats.count}</strong>
                         </span>
+                        {stats.openingBalance !== 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#0F2942] font-medium">
+                              مرحّل من الأسبوع السابق:{' '}
+                              <strong className="font-num">
+                                {formatAmount(stats.openingBalance)} {currencyLabel}
+                              </strong>
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 

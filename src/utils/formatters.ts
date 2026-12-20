@@ -1,4 +1,10 @@
-import { OutgoingCategory, Transaction, TransactionWithBalance, WeeklyTotals } from '../types';
+import {
+  OutgoingCategory,
+  TeamMember,
+  Transaction,
+  TransactionWithBalance,
+  WeeklyTotals,
+} from '../types';
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -146,33 +152,50 @@ export function computeRunningBalances(
 }
 
 export interface MemberBalanceStats {
+  openingBalance: number;
   newCustodyTotal: number;
   oldSettlementTotal: number;
   transfersIn: number;
   transfersOut: number;
   netTransfers: number;
-  overallTotal: number;
+  openCustody: number; // openingBalance + newCustodyTotal + netTransfers (excludes old_settlement reimbursements)
+  overallTotal: number; // openingBalance + newCustodyTotal + oldSettlementTotal + netTransfers
   count: number;
 }
 
-export function computeMemberStatsMap(transactions: Transaction[]): Map<string, MemberBalanceStats> {
+export function computeMemberStatsMap(
+  transactions: Transaction[],
+  memberOpeningBalances: Record<string, number> = {}
+): Map<string, MemberBalanceStats> {
   const map = new Map<string, MemberBalanceStats>();
 
   const ensure = (memberId: string): MemberBalanceStats => {
     const existing = map.get(memberId);
     if (existing) return existing;
+    const opening =
+      typeof memberOpeningBalances[memberId] === 'number' && !Number.isNaN(memberOpeningBalances[memberId])
+        ? memberOpeningBalances[memberId]
+        : 0;
     const fresh: MemberBalanceStats = {
+      openingBalance: opening,
       newCustodyTotal: 0,
       oldSettlementTotal: 0,
       transfersIn: 0,
       transfersOut: 0,
       netTransfers: 0,
+      openCustody: 0,
       overallTotal: 0,
       count: 0,
     };
     map.set(memberId, fresh);
     return fresh;
   };
+
+  for (const [memberId, opening] of Object.entries(memberOpeningBalances)) {
+    if (typeof opening === 'number' && opening !== 0 && !Number.isNaN(opening)) {
+      ensure(memberId);
+    }
+  }
 
   for (const tx of transactions) {
     if (tx.type === 'distributed' && tx.memberId) {
@@ -198,22 +221,87 @@ export function computeMemberStatsMap(transactions: Transaction[]): Map<string, 
   }
 
   for (const [id, stats] of map.entries()) {
+    const openingBalance = Math.round(stats.openingBalance * 100) / 100;
     const newCustodyTotal = Math.round(stats.newCustodyTotal * 100) / 100;
     const oldSettlementTotal = Math.round(stats.oldSettlementTotal * 100) / 100;
     const transfersIn = Math.round(stats.transfersIn * 100) / 100;
     const transfersOut = Math.round(stats.transfersOut * 100) / 100;
     const netTransfers = Math.round((transfersIn - transfersOut) * 100) / 100;
-    const overallTotal = Math.round((newCustodyTotal + oldSettlementTotal + netTransfers) * 100) / 100;
+    const openCustody = Math.round((openingBalance + newCustodyTotal + netTransfers) * 100) / 100;
+    const overallTotal = Math.round((openCustody + oldSettlementTotal) * 100) / 100;
     map.set(id, {
+      openingBalance,
       newCustodyTotal,
       oldSettlementTotal,
       transfersIn,
       transfersOut,
       netTransfers,
+      openCustody,
       overallTotal,
       count: stats.count,
     });
   }
 
   return map;
+}
+
+export interface OpenCustodyMemberInfo {
+  memberId: string;
+  name: string;
+  jobTitle: string;
+  openingBalance: number;
+  newCustodyTotal: number;
+  netTransfers: number;
+  remainingAmount: number;
+}
+
+export function getOpenCustodyMembers(
+  members: TeamMember[],
+  transactions: Transaction[],
+  memberOpeningBalances: Record<string, number> = {}
+): OpenCustodyMemberInfo[] {
+  const statsMap = computeMemberStatsMap(transactions, memberOpeningBalances);
+  const memberById = new Map<string, TeamMember>();
+  for (const m of members) memberById.set(m.id, m);
+
+  const list: OpenCustodyMemberInfo[] = [];
+
+  statsMap.forEach((stats, memberId) => {
+    if (stats.openCustody <= 0) return;
+    const member = memberById.get(memberId);
+    let name = member?.name || '';
+    let jobTitle = member?.jobTitle || '';
+
+    if (!name) {
+      const sampleTx = transactions.find(
+        (t) => t.memberId === memberId || t.fromMemberId === memberId || t.toMemberId === memberId
+      );
+      if (sampleTx) {
+        if (sampleTx.memberId === memberId) {
+          name = sampleTx.personName;
+          jobTitle = sampleTx.jobTitle;
+        } else if (sampleTx.fromMemberId === memberId) {
+          name = sampleTx.fromPersonName || 'عضو سابق';
+          jobTitle = sampleTx.fromJobTitle || '';
+        } else if (sampleTx.toMemberId === memberId) {
+          name = sampleTx.toPersonName || 'عضو سابق';
+          jobTitle = sampleTx.toJobTitle || '';
+        }
+      } else {
+        name = 'عضو سابق';
+      }
+    }
+
+    list.push({
+      memberId,
+      name,
+      jobTitle,
+      openingBalance: stats.openingBalance,
+      newCustodyTotal: stats.newCustodyTotal,
+      netTransfers: stats.netTransfers,
+      remainingAmount: stats.openCustody,
+    });
+  });
+
+  return list.sort((a, b) => b.remainingAmount - a.remainingAmount);
 }

@@ -1,5 +1,11 @@
 import React from 'react';
-import { MemberWeekSnapshot, TeamMember, TransactionWithBalance, WeeklyTotals } from '../types';
+import {
+  MemberWeekSnapshot,
+  OpenCustodySnapshotItem,
+  TeamMember,
+  TransactionWithBalance,
+  WeeklyTotals,
+} from '../types';
 import {
   computeMemberStatsMap,
   formatAmount,
@@ -19,7 +25,9 @@ interface PrintableReportProps {
   carryOverNote?: string;
   totals: WeeklyTotals;
   members: TeamMember[];
+  memberOpeningBalances?: Record<string, number>;
   memberSnapshots?: MemberWeekSnapshot[];
+  openCustodySnapshot?: OpenCustodySnapshotItem[];
   transactions: TransactionWithBalance[];
 }
 
@@ -32,19 +40,23 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
   carryOverNote,
   totals,
   members,
+  memberOpeningBalances = {},
   memberSnapshots,
+  openCustodySnapshot,
   transactions,
 }) => {
   const computedSnapshots = (() => {
     if (memberSnapshots) return memberSnapshots;
-    const memberStatsMap = computeMemberStatsMap(transactions);
+    const memberStatsMap = computeMemberStatsMap(transactions, memberOpeningBalances);
     return members.map((member) => {
       const stats = memberStatsMap.get(member.id) || {
+        openingBalance: 0,
         newCustodyTotal: 0,
         oldSettlementTotal: 0,
         transfersIn: 0,
         transfersOut: 0,
         netTransfers: 0,
+        openCustody: 0,
         overallTotal: 0,
         count: 0,
       };
@@ -142,6 +154,36 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
                   </td>
                   <td className="border border-slate-300 py-1.5 px-3 text-left font-num font-bold">
                     {formatSignedAmount(m.overallTotal)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {openCustodySnapshot && openCustodySnapshot.length > 0 && (
+        <div className="mb-6 print-break-inside-avoid">
+          <h2 className="text-base font-bold mb-2">المتبقية معهم عهدة عند الإغلاق</h2>
+          <table className="w-full text-right border-collapse border border-slate-300 text-xs">
+            <thead>
+              <tr className="bg-slate-100">
+                <th className="border border-slate-300 py-2 px-3">الاسم</th>
+                <th className="border border-slate-300 py-2 px-3">المسمى الوظيفي</th>
+                <th className="border border-slate-300 py-2 px-3 text-left">العهدة المتبقية ({currencyLabel})</th>
+                <th className="border border-slate-300 py-2 px-3 text-center">الإجراء</th>
+              </tr>
+            </thead>
+            <tbody>
+              {openCustodySnapshot.map((item) => (
+                <tr key={item.memberId || item.name}>
+                  <td className="border border-slate-300 py-1.5 px-3 font-semibold">{item.name}</td>
+                  <td className="border border-slate-300 py-1.5 px-3">{item.jobTitle || '—'}</td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-left font-num font-bold">
+                    {formatAmount(item.remainingAmount)}
+                  </td>
+                  <td className="border border-slate-300 py-1.5 px-3 text-center">
+                    {item.resolution === 'settled' ? 'تمت التسوية / إغلاق' : 'مُرحّل للأسبوع التالي'}
                   </td>
                 </tr>
               ))}

@@ -169,6 +169,19 @@ export function exportArchivedWeekCsv(entry: WeeklyArchiveEntry, currencyLabel: 
       formatSignedAmount(m.netTransfers),
       formatAmount(m.overallTotal),
     ]),
+    ...(entry.openCustodySnapshot && entry.openCustodySnapshot.length > 0
+      ? [
+          [],
+          ['المتبقية معهم عهدة عند إغلاق الأسبوع'],
+          ['الاسم', 'المسمى الوظيفي', `المبلغ المتبقي (${currencyLabel})`, 'الإجراء'],
+          ...entry.openCustodySnapshot.map((item) => [
+            item.name,
+            item.jobTitle || '—',
+            formatAmount(item.remainingAmount),
+            item.resolution === 'settled' ? 'تمت التسوية / إغلاق' : 'ترحيل للأسبوع الجديد',
+          ]),
+        ]
+      : []),
     [],
     ['سجل الحركات التفصيلي'],
     [

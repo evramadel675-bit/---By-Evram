@@ -313,6 +313,66 @@ export const WeeklyArchiveSection: React.FC<WeeklyArchiveSectionProps> = ({
                       </div>
                     )}
 
+                    {/* Open Custody Snapshot at Close */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold text-slate-700">
+                          المتبقية معهم عهدة عند الإغلاق
+                        </h3>
+                        {entry.openCustodySnapshot && entry.openCustodySnapshot.length > 0 && (
+                          <span className="text-[11px] text-slate-600">
+                            <strong className="font-num text-slate-900">{entry.openCustodySnapshot.length}</strong> شخص
+                            · الإجمالي:{' '}
+                            <strong className="font-num text-[#0F2942]">
+                              {formatAmount(
+                                entry.openCustodySnapshot.reduce((acc, item) => acc + item.remainingAmount, 0)
+                              )}{' '}
+                              {currencyLabel}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {!entry.openCustodySnapshot || entry.openCustodySnapshot.length === 0 ? (
+                        <p className="text-xs text-slate-500">لا توجد عهد مفتوحة متبقية مع الفريق عند إغلاق هذا الأسبوع.</p>
+                      ) : (
+                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table className="w-full text-right border-collapse text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                                <th className="py-2 px-3">الاسم</th>
+                                <th className="py-2 px-3">المسمى الوظيفي</th>
+                                <th className="py-2 px-3 text-left">العهدة المتبقية</th>
+                                <th className="py-2 px-3 text-center">الإجراء عند الإغلاق</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {entry.openCustodySnapshot.map((item) => (
+                                <tr key={`${entry.id}-open-${item.memberId || item.name}`}>
+                                  <td className="py-2 px-3 font-semibold text-slate-900">{item.name}</td>
+                                  <td className="py-2 px-3 text-slate-500">{item.jobTitle || '—'}</td>
+                                  <td className="py-2 px-3 text-left font-num font-bold text-[#0F2942]">
+                                    {formatAmount(item.remainingAmount)} {currencyLabel}
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    <span
+                                      className={`font-semibold ${
+                                        item.resolution === 'settled' ? 'text-emerald-700' : 'text-[#0F2942]'
+                                      }`}
+                                    >
+                                      {item.resolution === 'settled'
+                                        ? 'تمت التسوية / إغلاق'
+                                        : 'مُرحّل للأسبوع التالي'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Archived Week Transactions */}
                     <div className="space-y-2">
                       <h3 className="text-xs font-bold text-slate-700">

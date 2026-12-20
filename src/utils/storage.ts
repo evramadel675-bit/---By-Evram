@@ -1,6 +1,7 @@
 import {
   CustodyData,
   MemberWeekSnapshot,
+  OpenCustodySnapshotItem,
   OutgoingCategory,
   Transaction,
   WeeklyArchiveEntry,
@@ -18,18 +19,30 @@ export const DEFAULT_SETTINGS = {
 
 export function createInitialCustodyData(): CustodyData {
   return {
-    version: 2,
+    version: 3,
     members: [],
     transactions: [],
     settings: DEFAULT_SETTINGS,
     currentWeekNumber: 1,
     currentWeekStartDate: getCurrentLocalDateTimeInput(),
     openingBalance: 0,
+    memberOpeningBalances: {},
     archives: [],
   };
 }
 
 export const INITIAL_CUSTODY_DATA: CustodyData = createInitialCustodyData();
+
+function normalizeMemberOpeningBalances(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key === 'string' && typeof value === 'number' && !Number.isNaN(value) && value !== 0) {
+      result[key] = Math.round(value * 100) / 100;
+    }
+  }
+  return result;
+}
 
 function normalizeTransaction(tx: Transaction): Transaction {
   const base: Transaction = {
@@ -90,6 +103,22 @@ function isValidTransactionObject(t: unknown): t is Transaction {
   );
 }
 
+function normalizeOpenCustodySnapshot(raw: unknown): OpenCustodySnapshotItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .map((item) => ({
+      memberId: typeof item.memberId === 'string' ? item.memberId : '',
+      name: typeof item.name === 'string' ? item.name : '—',
+      jobTitle: typeof item.jobTitle === 'string' ? item.jobTitle : '',
+      openingBalance: typeof item.openingBalance === 'number' ? item.openingBalance : 0,
+      newCustodyTotal: typeof item.newCustodyTotal === 'number' ? item.newCustodyTotal : 0,
+      netTransfers: typeof item.netTransfers === 'number' ? item.netTransfers : 0,
+      remainingAmount: typeof item.remainingAmount === 'number' ? item.remainingAmount : 0,
+      resolution: item.resolution === 'settled' ? 'settled' : 'carry_over',
+    }));
+}
+
 function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
@@ -103,6 +132,7 @@ function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
     typeof entry.openingBalance === 'number' && !Number.isNaN(entry.openingBalance)
       ? entry.openingBalance
       : 0;
+  const memberOpeningBalances = normalizeMemberOpeningBalances(entry.memberOpeningBalances);
 
   const computedTotals = computeWeeklyTotals(transactions, openingBalance);
   const rawTotals = (entry.totals && typeof entry.totals === 'object' ? entry.totals : {}) as Partial<WeeklyTotals>;
@@ -136,20 +166,34 @@ function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
   if (Array.isArray(entry.memberSnapshots)) {
     memberSnapshots = entry.memberSnapshots
       .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
-      .map((s) => ({
-        memberId: typeof s.memberId === 'string' ? s.memberId : '',
-        name: typeof s.name === 'string' ? s.name : '—',
-        jobTitle: typeof s.jobTitle === 'string' ? s.jobTitle : '',
-        newCustodyTotal: typeof s.newCustodyTotal === 'number' ? s.newCustodyTotal : 0,
-        oldSettlementTotal: typeof s.oldSettlementTotal === 'number' ? s.oldSettlementTotal : 0,
-        transfersIn: typeof s.transfersIn === 'number' ? s.transfersIn : 0,
-        transfersOut: typeof s.transfersOut === 'number' ? s.transfersOut : 0,
-        netTransfers: typeof s.netTransfers === 'number' ? s.netTransfers : 0,
-        overallTotal: typeof s.overallTotal === 'number' ? s.overallTotal : 0,
-        count: typeof s.count === 'number' ? s.count : 0,
-      }));
+      .map((s) => {
+        const opBal = typeof s.openingBalance === 'number' ? s.openingBalance : 0;
+        const newCust = typeof s.newCustodyTotal === 'number' ? s.newCustodyTotal : 0;
+        const oldSett = typeof s.oldSettlementTotal === 'number' ? s.oldSettlementTotal : 0;
+        const trIn = typeof s.transfersIn === 'number' ? s.transfersIn : 0;
+        const trOut = typeof s.transfersOut === 'number' ? s.transfersOut : 0;
+        const netTr = typeof s.netTransfers === 'number' ? s.netTransfers : 0;
+        const openCust =
+          typeof s.openCustody === 'number'
+            ? s.openCustody
+            : Math.round((opBal + newCust + netTr) * 100) / 100;
+        return {
+          memberId: typeof s.memberId === 'string' ? s.memberId : '',
+          name: typeof s.name === 'string' ? s.name : '—',
+          jobTitle: typeof s.jobTitle === 'string' ? s.jobTitle : '',
+          openingBalance: opBal,
+          newCustodyTotal: newCust,
+          oldSettlementTotal: oldSett,
+          transfersIn: trIn,
+          transfersOut: trOut,
+          netTransfers: netTr,
+          openCustody: openCust,
+          overallTotal: typeof s.overallTotal === 'number' ? s.overallTotal : 0,
+          count: typeof s.count === 'number' ? s.count : 0,
+        };
+      });
   } else {
-    const statsMap = computeMemberStatsMap(transactions);
+    const statsMap = computeMemberStatsMap(transactions, memberOpeningBalances);
     statsMap.forEach((stats, memberId) => {
       const tx = transactions.find(
         (t) => t.memberId === memberId || t.fromMemberId === memberId || t.toMemberId === memberId
@@ -178,6 +222,7 @@ function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
     startDate: typeof entry.startDate === 'string' ? entry.startDate : getEarliestTransactionDate(transactions),
     endDate: typeof entry.endDate === 'string' ? entry.endDate : getCurrentLocalDateTimeInput(),
     openingBalance,
+    memberOpeningBalances,
     carryOverApplied: typeof entry.carryOverApplied === 'boolean' ? entry.carryOverApplied : false,
     carriedOverAmount:
       typeof entry.carriedOverAmount === 'number' && !Number.isNaN(entry.carriedOverAmount)
@@ -185,6 +230,7 @@ function normalizeArchiveEntry(raw: unknown): WeeklyArchiveEntry | null {
         : 0,
     totals,
     memberSnapshots,
+    openCustodySnapshot: normalizeOpenCustodySnapshot(entry.openCustodySnapshot),
     transactions,
   };
 }
@@ -204,7 +250,7 @@ export function loadCustodyData(): CustodyData {
       : [];
 
     return {
-      version: 2,
+      version: 3,
       members: Array.isArray(parsed.members) ? parsed.members : [],
       transactions,
       settings: {
@@ -223,6 +269,7 @@ export function loadCustodyData(): CustodyData {
         typeof parsed.openingBalance === 'number' && !Number.isNaN(parsed.openingBalance)
           ? Math.round(parsed.openingBalance * 100) / 100
           : 0,
+      memberOpeningBalances: normalizeMemberOpeningBalances(parsed.memberOpeningBalances),
       archives,
     };
   } catch {
@@ -284,7 +331,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
   return {
     valid: true,
     data: {
-      version: 2,
+      version: 3,
       members: candidate.members.map((m) => ({
         id: String(m.id),
         name: String(m.name),
@@ -319,6 +366,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Custod
         typeof candidate.openingBalance === 'number' && !Number.isNaN(candidate.openingBalance)
           ? Math.round(candidate.openingBalance * 100) / 100
           : 0,
+      memberOpeningBalances: normalizeMemberOpeningBalances(candidate.memberOpeningBalances),
       archives,
     },
   };
